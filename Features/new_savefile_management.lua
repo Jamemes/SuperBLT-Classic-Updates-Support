@@ -1,4 +1,31 @@
+local function get_pd2_save_path()
+    local local_save_path = SaveGameManager:save_path() .. "sblt-cus_saves"
+    local h_path = io.popen('reg query "HKCU\\Software\\Valve\\Steam" /v SteamPath 2>nul')
+    if not h_path then return local_save_path end
+    local res_path = h_path:read("*a")
+    h_path:close()
 
+    local steam_path = res_path:match("SteamPath%s+REG_SZ%s+([^\r\n]+)")
+    if not steam_path then return local_save_path end
+    steam_path = steam_path:gsub("/", "\\")
+
+    local h_user = io.popen('reg query "HKCU\\Software\\Valve\\Steam\\ActiveProcess" /v ActiveUser 2>nul')
+    if not h_user then return local_save_path end
+    local res_user = h_user:read("*a")
+    h_user:close()
+
+    local hex_id = res_user:match("ActiveUser%s+REG_DWORD%s+0x([0-9a-fA-F]+)")
+    if not hex_id then return local_save_path end
+
+    local account_id = tonumber(hex_id, 16)
+    if not account_id or account_id <= 0 then 
+        return local_save_path
+    end
+
+    return string.format("%s\\userdata\\%d\\218620\\remote", steam_path, account_id)
+end
+
+SavefileManager.SAVE_PATH = get_pd2_save_path()
 SavefileManager.SAVE_SYSTEM = type(Steam) ~= "userdata" and "local_hdd" or "steam_cloud"
 SavefileManager.PROGRESS_SLOT = 2013
 SavefileManager.BACKUP_SLOT = 2013
@@ -247,10 +274,9 @@ end
 function SavefileManager:perform_load(cache, progress_port)
 	local matchmake_key = managers.network.matchmake._BUILD_SEARCH_INTEREST_KEY
 	if not progress_port then
-		Global.save_slots = cache or {}
-		Global.save_slots.current_slot = Global.save_slots.current_slot or 1
+		Global.save_slots = deep_clone(cache) or {}
+		Global.save_slots.current_slot = tostring(Global.save_slots.current_slot) or "1"
 	end
-
 	if progress_port and cache then
 		if not cache.UserManager then
 			managers.user:save(cache)
@@ -261,7 +287,6 @@ function SavefileManager:perform_load(cache, progress_port)
 		Global.save_slots[Global.save_slots.current_slot] = cache
 		Global.save_slots[Global.save_slots.current_slot].game_version = matchmake_key
 	end
-
 
 	local data = Global.save_slots[Global.save_slots.current_slot]
 	if not data then
@@ -397,51 +422,81 @@ function SavefileManager:preserved_job_dialog(data)
 end
 
 function SavefileManager:_load(selected_slot)
-	if type(SaveGameManager) == "userdata" then
-		local task_data = {
-			queued_in_save_manager = true,
-			task_type = 2,
-			first_slot = selected_slot or self.PROGRESS_SLOT,
-			save_system = self.SAVE_SYSTEM
-		}
+    local file = io.open(SavefileManager.SAVE_PATH .. "/save1998.sav", "r")
+    if file then
+        local content = file:read("*all")
+        file:close()
+        
+        -- Проверяем, что файл не пустой, и декодируем JSON
+        if content and content ~= "" then
+            local decoded = json.decode(content)
+            if type(decoded) == "table" then
+                -- Переносим загруженные значения поверх стандартных
+                -- (это защитит от ошибок, если в обновлении мода появятся новые поля)
+				local save_data = {}
+                for k, v in pairs(decoded) do
+                    save_data[k] = v
+                end
+				self:perform_load(save_data, selected_slot)
+            end
+        end
+    else
+        -- Если файла нет (первый запуск), сразу создаем его со стандартными настройками
+		local file = io.open(SavefileManager.SAVE_PATH .. "/save1998.sav", "w+")
+		if file then
+			file:write(json.encode({}))
+			self:perform_load({}, selected_slot)
+			file:close()
+		else
+			log("[MyMod] Ошибка: не удалось открыть файл для записи!")
+		end
+    end
 
-		SaveGameManager:load(task_data, function(_, result_data)
-			local slot_data = type_name(result_data) == "table" and result_data[selected_slot or self.PROGRESS_SLOT]
-			if slot_data then
-				if slot_data.status ~= "OK" then
-					message_dialog(managers.localization:text("sblt_cus_new_save_system"), string.format(slot_data.status == "FILE_NOT_FOUND" and managers.localization:text("sblt_cus_savefile_not_found") or managers.localization:text("sblt_cus_save_not_loaded"), slot_data.status), function()
-						if slot_data.status == "FILE_NOT_FOUND" then
-							self:perform_load(slot_data.data, selected_slot)
-						else
-							self:_load(selected_slot)
-						end
-					end, slot_data.status ~= "FILE_NOT_FOUND" and managers.localization:text("sblt_cus_try_again"))
-				else
-					self:perform_load(slot_data.data, selected_slot)
-				end
-			end
-		end)
-	elseif type(NewSave) == "userdata" then
-		local task = NewSave:load({
-			save_slots = selected_slot or self.PROGRESS_SLOT,
-			save_system = self.SAVE_SYSTEM
-		})
+	-- if type(SaveGameManager) == "userdata" then
+	-- 	local task_data = {
+	-- 		queued_in_save_manager = true,
+	-- 		task_type = 2,
+	-- 		first_slot = selected_slot or self.PROGRESS_SLOT,
+	-- 		save_system = self.SAVE_SYSTEM
+	-- 	}
 
-		table.insert(self._task_queue, SavefileTaskHandler:new(task, 2, function(save_data)
-			local status = table.get_key(SaveData, save_data:status())
-			if status ~= "OK" then
-				message_dialog(managers.localization:text("sblt_cus_new_save_system"), string.format(status == "FILE_NOT_FOUND" and managers.localization:text("sblt_cus_savefile_not_found") or managers.localization:text("sblt_cus_save_not_loaded"), status), function()
-					if status == "FILE_NOT_FOUND" then
-						self:perform_load(save_data:information(), selected_slot)
-					else
-						self:_load(selected_slot)
-					end
-				end, status ~= "FILE_NOT_FOUND" and managers.localization:text("sblt_cus_try_again"))
-			else
-				self:perform_load(save_data:information(), selected_slot)
-			end
-		end, function() end))
-	end
+	-- 	SaveGameManager:load(task_data, function(_, result_data)
+	-- 		local slot_data = type_name(result_data) == "table" and result_data[selected_slot or self.PROGRESS_SLOT]
+	-- 		if slot_data then
+	-- 			if slot_data.status ~= "OK" then
+	-- 				message_dialog(managers.localization:text("sblt_cus_new_save_system"), string.format(slot_data.status == "FILE_NOT_FOUND" and managers.localization:text("sblt_cus_savefile_not_found") or managers.localization:text("sblt_cus_save_not_loaded"), slot_data.status), function()
+	-- 					if slot_data.status == "FILE_NOT_FOUND" then
+	-- 						self:perform_load(slot_data.data, selected_slot)
+	-- 					else
+	-- 						self:_load(selected_slot)
+	-- 					end
+	-- 				end, slot_data.status ~= "FILE_NOT_FOUND" and managers.localization:text("sblt_cus_try_again"))
+	-- 			else
+	-- 				self:perform_load(slot_data.data, selected_slot)
+	-- 			end
+	-- 		end
+	-- 	end)
+	-- elseif type(NewSave) == "userdata" then
+	-- 	local task = NewSave:load({
+	-- 		save_slots = selected_slot or self.PROGRESS_SLOT,
+	-- 		save_system = self.SAVE_SYSTEM
+	-- 	})
+
+	-- 	table.insert(self._task_queue, SavefileTaskHandler:new(task, 2, function(save_data)
+	-- 		local status = table.get_key(SaveData, save_data:status())
+	-- 		if status ~= "OK" then
+	-- 			message_dialog(managers.localization:text("sblt_cus_new_save_system"), string.format(status == "FILE_NOT_FOUND" and managers.localization:text("sblt_cus_savefile_not_found") or managers.localization:text("sblt_cus_save_not_loaded"), status), function()
+	-- 				if status == "FILE_NOT_FOUND" then
+	-- 					self:perform_load(save_data:information(), selected_slot)
+	-- 				else
+	-- 					self:_load(selected_slot)
+	-- 				end
+	-- 			end, status ~= "FILE_NOT_FOUND" and managers.localization:text("sblt_cus_try_again"))
+	-- 		else
+	-- 			self:perform_load(save_data:information(), selected_slot)
+	-- 		end
+	-- 	end, function() end))
+	-- end
 end
 
 function SavefileManager:perform_save(save_tbl)
@@ -490,29 +545,37 @@ function SavefileManager:_save(_, _, save_system)
 	Global.save_slots[slot] = Global.save_slots[slot] or {}
 	self:perform_save(Global.save_slots[slot])
 
-	if type(SaveGameManager) == "userdata" then
-		SaveGameManager:save({
-			queued_in_save_manager = true,
-			date_format = "%c",
-			max_queue_size = 1,
-			first_slot = self.PROGRESS_SLOT,
-			task_type = 3,
-			subtitle = "",
-			details = "",
-			save_system = save_system or self.SAVE_SYSTEM,
-			data = {Global.save_slots}
-		}, function() end)
-	elseif type(NewSave) == "userdata" then
-		local param_map = {
-			save_slots = self.PROGRESS_SLOT,
-			save_system = save_system or self.SAVE_SYSTEM
-		}
-		local save_data = NewSave:create_save_data()
-		save_data:set_subtitle("")
-		save_data:set_details("")
-		save_data:set_information(Global.save_slots)
-		SavefileTaskHandler:new(NewSave:save(save_data, param_map), 3, function() end, nil, "progress")
-	end
+    local file = io.open(SavefileManager.SAVE_PATH .. "/save1998.sav", "w+")
+    if file then
+        file:write(json.encode(Global.save_slots))
+        file:close()
+    else
+        log("[MyMod] Ошибка: не удалось открыть файл для записи!")
+    end
+
+	-- if type(SaveGameManager) == "userdata" then
+	-- 	SaveGameManager:save({
+	-- 		queued_in_save_manager = true,
+	-- 		date_format = "%c",
+	-- 		max_queue_size = 1,
+	-- 		first_slot = self.PROGRESS_SLOT,
+	-- 		task_type = 3,
+	-- 		subtitle = "",
+	-- 		details = "",
+	-- 		save_system = save_system or self.SAVE_SYSTEM,
+	-- 		data = {Global.save_slots}
+	-- 	}, function() end)
+	-- elseif type(NewSave) == "userdata" then
+	-- 	local param_map = {
+	-- 		save_slots = self.PROGRESS_SLOT,
+	-- 		save_system = save_system or self.SAVE_SYSTEM
+	-- 	}
+	-- 	local save_data = NewSave:create_save_data()
+	-- 	save_data:set_subtitle("")
+	-- 	save_data:set_details("")
+	-- 	save_data:set_information(Global.save_slots)
+	-- 	SavefileTaskHandler:new(NewSave:save(save_data, param_map), 3, function() end, nil, "progress")
+	-- end
 
 	self:refresh_current_slot_name(true)
 	self:show_icon(utf8.to_upper(managers.localization:text("savefile_saving")))
