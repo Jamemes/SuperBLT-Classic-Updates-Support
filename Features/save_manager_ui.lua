@@ -238,7 +238,7 @@ function SavefileManager:show_save_manager(options)
 
 	local menu_active = false
 	pcall(function()
-		menu_active = managers.menu and managers.menu:is_active() or false
+		menu_active = managers.menu and managers.menu:is_active() and managers.menu:active_menu() ~= nil or false
 	end)
 
 	if state_name == "menu_titlescreen" or (state_name == "menu_main" and not menu_active) then
@@ -275,7 +275,7 @@ function SavefileManager:show_save_manager(options)
 
 			local current_menu_active = false
 			pcall(function()
-				current_menu_active = managers.menu and managers.menu:is_active() or false
+				current_menu_active = managers.menu and managers.menu:is_active() and managers.menu:active_menu() ~= nil or false
 			end)
 
 			if current_state == "menu_main" and current_menu_active then
