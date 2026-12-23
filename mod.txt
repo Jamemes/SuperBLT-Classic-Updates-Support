@@ -144,6 +144,10 @@
 		{
 			"hook_id" : "lib/units/beings/player/playermovement",
 			"script_path" : "req/xaudio/XAudioMovement.lua"
+		},
+		{
+			"hook_id" : "lib/managers/menu/blackmarketgui",
+			"script_path" : "Features/ported_item_guard.lua"
 		}
 	]
 }
