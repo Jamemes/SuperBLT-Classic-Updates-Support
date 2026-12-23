@@ -207,6 +207,30 @@ local function patch_inventory_rows(gui, category, rows)
 				row.sblt_cus_incompatible_description = incompatible_reason_text(item, category)
 				if category ~= "masks" then
 					row.sblt_cus_original_weapon_id = original.weapon_id
+					row.sblt_cus_restore_available = item.sblt_cus_incompatible_type == "weapon_parts"
+
+					local icon_path
+					if type(original.weapon_id) == "string" and tweak_data.weapon[original.weapon_id] then
+						local cosmetics = original.cosmetics
+						local skin = cosmetics and cosmetics.id and tweak_data.blackmarket.weapon_skins[cosmetics.id]
+						if not skin or skin.weapon_id ~= original.weapon_id then
+							cosmetics = nil
+						end
+						local ok, texture, background = pcall(managers.blackmarket.get_weapon_icon_path, managers.blackmarket, original.weapon_id, cosmetics)
+						if ok and texture then
+							icon_path = texture
+							row.bg_texture = background
+						end
+					end
+					-- All weapons absent from this build share the same known game
+					-- icon. Existing weapons retain their own texture and are dimmed
+					-- by the locked-row state above.
+					if not icon_path then
+						local ok, texture = pcall(managers.blackmarket.get_weapon_icon_path, managers.blackmarket, "amcar", nil)
+						icon_path = ok and texture or "guis/textures/pd2/blackmarket/icons/weapons/amcar"
+						row.bg_texture = nil
+					end
+					row.bitmap_texture = icon_path
 				end
 				if type(gui.get_lock_icon) == "function" then
 					local ok, lock = pcall(gui.get_lock_icon, gui, row, "guis/textures/pd2/lock_incompatible")
@@ -242,6 +266,50 @@ local function patch_inventory_rows(gui, category, rows)
 	end
 end
 
+local function restore_incompatible_weapon(gui, data)
+	local category = data and data.category
+	local slot = data and data.slot
+	if (category ~= "primaries" and category ~= "secondaries") or not slot or not managers.blackmarket then
+		return false
+	end
+	local items = managers.blackmarket._global and managers.blackmarket._global.crafted_items and managers.blackmarket._global.crafted_items[category]
+	local item = items and items[slot]
+	if not is_inert(item) or item.sblt_cus_incompatible_type ~= "weapon_parts" then
+		return false
+	end
+
+	local pending = {}
+	for _, part_data in ipairs(item.sblt_cus_incompatible_parts or {}) do
+		local part_id = type(part_data) == "table" and part_data.id
+		local global_value = type(part_data) == "table" and part_data.global_value or "normal"
+		local returned = false
+		if type(part_id) == "string" and tweak_data.weapon.factory.parts[part_id] and tweak_data.lootdrop.global_values[global_value] then
+			local ok = pcall(managers.blackmarket.add_to_inventory, managers.blackmarket, global_value, "weapon_mods", part_id, true)
+			returned = ok
+		end
+		if not returned then
+			table.insert(pending, deep_clone(part_data))
+		end
+	end
+
+	local restored = deep_clone(item)
+	restored.sblt_cus_incompatible = nil
+	restored.sblt_cus_incompatible_data = nil
+	restored.sblt_cus_incompatible_reason = nil
+	restored.sblt_cus_incompatible_type = nil
+	restored.sblt_cus_incompatible_parts = nil
+	restored.sblt_cus_restore_available = nil
+	restored.sblt_cus_pending_weapon_mods = #pending > 0 and pending or nil
+	restored.equipped = false
+	items[slot] = restored
+
+	-- Rebuild the inventory screen so the weapon immediately becomes selectable.
+	if type(gui.reload) == "function" then
+		gui:reload()
+	end
+	return true
+end
+
 if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_rows_installed then
 	local function install_post_hook(method, category_arg)
 		if type(BlackMarketGui[method]) ~= "function" then
@@ -263,6 +331,30 @@ if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_rows_installe
 	install_post_hook("populate_masks", "masks")
 	install_post_hook("populate_masks_new", "masks")
 	BlackMarketGui._sblt_cus_inert_rows_installed = true
+
+	-- The standard weapon sell button becomes a restore action for weapons whose
+	-- base exists but whose saved attachments do not.
+	local original_sell_item_callback = Hooks:GetFunction(BlackMarketGui, "sell_item_callback")
+	if type(original_sell_item_callback) == "function" and not BlackMarketGui._sblt_cus_restore_callback_installed then
+		Hooks:OverrideFunction(BlackMarketGui, "sell_item_callback", function(self, data)
+			if data and data.sblt_cus_restore_available and restore_incompatible_weapon(self, data) then
+				return
+			end
+			return original_sell_item_callback(self, data)
+		end)
+		BlackMarketGui._sblt_cus_restore_callback_installed = true
+	end
+
+	if type(BlackMarketGui.show_btns) == "function" and not BlackMarketGui._sblt_cus_restore_label_installed then
+		Hooks:PreHook(BlackMarketGui, "show_btns", "SBLT_CUS_Restore_Incompatible_Weapon_Label", function(self, slot)
+			local button = self._btns and self._btns.w_sell
+			if button then
+				button._sblt_cus_original_text_id = button._sblt_cus_original_text_id or button._btn_text_id or "bm_menu_btn_sell"
+				button._btn_text_id = slot and slot._data and slot._data.sblt_cus_restore_available and "sblt_cus_restore_weapon" or button._sblt_cus_original_text_id
+			end
+		end)
+		BlackMarketGui._sblt_cus_restore_label_installed = true
+	end
 end
 
 if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_description_installed then
