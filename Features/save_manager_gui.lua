@@ -281,15 +281,12 @@ function SaveManagerGui:refresh()
 		local subtitle = loc("sblt_cus_save_manager_empty")
 		local accent = UI.muted
 		if is_filled then
-			subtitle = tostring(data.game_version or "") 
+			subtitle = data.game_version and tostring(data.game_version) or ""
 			if data.save_time then
 				subtitle = subtitle ~= "" and (subtitle .. "  |  " .. tostring(data.save_time)) or tostring(data.save_time)
 			end
 			if subtitle == "" then subtitle = loc("sblt_cus_save_manager_slot_filled_help") end
 			accent = is_active and UI.green or (is_target and UI.accent or UI.blue)
-		end
-		if is_active and is_filled then
-			subtitle = (data.game_version and tostring(data.game_version) .. "  |  " or "") .. tostring(data.save_time or loc("sblt_cus_save_manager_empty"))
 		end
 		self:_add_row(slots_panel, title, subtitle, 8, slot_area_y + (slot - 1) * slot_row_h, left_w - 16, slot_row_h - 2, "select_slot", slot, accent)
 	end
