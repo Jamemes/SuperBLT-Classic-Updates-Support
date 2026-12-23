@@ -135,6 +135,13 @@ function SavefileManager:ported_data_fix()
 		if not weapon_tweak or not factory_tweak then
 			return false
 		end
+		local expected_selection = item.category == "primaries" and 2 or item.category == "secondaries" and 1
+		if expected_selection and weapon_tweak.use_data and weapon_tweak.use_data.selection_index ~= expected_selection then
+			return false
+		end
+		if type(item.blueprint) ~= "table" or #item.blueprint == 0 then
+			return false
+		end
 		if not tweak_data.lootdrop.global_values[weapon_tweak.global_value or "normal"] then
 			return false
 		end
@@ -148,8 +155,8 @@ function SavefileManager:ported_data_fix()
 		for _, part_id in ipairs(factory_tweak.uses_parts or {}) do
 			allowed_parts[part_id] = true
 		end
-		for _, part_id in pairs(type(item.blueprint) == "table" and item.blueprint or {}) do
-			if not tweak_data.weapon.factory.parts[part_id] or not allowed_parts[part_id] then
+		for _, part_id in ipairs(item.blueprint) do
+			if type(part_id) ~= "string" or not tweak_data.weapon.factory.parts[part_id] or not allowed_parts[part_id] then
 				return false
 			end
 		end
@@ -184,11 +191,14 @@ function SavefileManager:ported_data_fix()
 				return false
 			end
 			if saved_part then
-				local part_id = type(saved_part) == "table" and saved_part.id or saved_part
-				if not part_id or not tweak_data.blackmarket[category] or not tweak_data.blackmarket[category][part_id] then
+				if type(saved_part) ~= "table" or not saved_part.id then
 					return false
 				end
-				if type(saved_part) == "table" and not tweak_data.lootdrop.global_values[saved_part.global_value or "normal"] then
+				local part_id = saved_part.id
+				if not tweak_data.blackmarket[category] or not tweak_data.blackmarket[category][part_id] then
+					return false
+				end
+				if not tweak_data.lootdrop.global_values[saved_part.global_value or "normal"] then
 					return false
 				end
 			end
@@ -245,7 +255,7 @@ function SavefileManager:ported_data_fix()
 		return {
 			mask_id = mask_id,
 			global_value = "normal",
-			blueprint = deep_clone(mask_tweak.default_blueprint or default_mask_blueprint),
+			blueprint = deep_clone(default_mask_blueprint),
 			equipped = false
 		}
 	end
