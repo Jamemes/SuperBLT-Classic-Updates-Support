@@ -244,7 +244,7 @@ function SavefileManager:ported_data_fix()
 	Global.save_slots[save_slot].job_preserved = nil
 end
 
-function SavefileManager:perform_load(cache, progress_port)
+function SavefileManager:perform_load(cache, progress_port, allow_version_mismatch)
 	local matchmake_key = managers.network.matchmake._BUILD_SEARCH_INTEREST_KEY
 	if not progress_port then
 		Global.save_slots = cache or {}
@@ -271,7 +271,7 @@ function SavefileManager:perform_load(cache, progress_port)
 	end
 
 	local game_version = Global.save_slots[Global.save_slots.current_slot].game_version
-	if game_version ~= matchmake_key then
+	if game_version ~= matchmake_key and not allow_version_mismatch then
 		local version_matched = nil
 		for slot, slot_data in pairs(Global.save_slots) do
 			if type(slot_data) == "table" and slot_data.game_version and slot_data.game_version == matchmake_key then
@@ -780,11 +780,11 @@ function SavefileManager:port_progress()
 	end
 end
 
-function SavefileManager:perform_slot_change(slot)
+function SavefileManager:perform_slot_change(slot, allow_version_mismatch)
 	if Global.save_slots.current_slot ~= slot or not Global.savefile_manager.progress_loaded then
 		if Global.save_slots[slot] then
 			Global.save_slots.current_slot = slot
-			self:perform_load(Global.save_slots[slot], true)
+			self:perform_load(Global.save_slots[slot], true, allow_version_mismatch)
 			if Global.save_slots[slot] and Global.savefile_manager.progress_loaded then
 				self:show_icon("SLOT CHANGED")
 			end
