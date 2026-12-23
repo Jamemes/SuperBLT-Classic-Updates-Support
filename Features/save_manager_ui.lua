@@ -60,10 +60,6 @@ local function external_slot_exists(slot_data)
 	return false
 end
 
-function SavefileManager:_save_manager_refresh()
-	refresh_active_menu()
-end
-
 function SavefileManager:_save_manager_scan_sources()
 	if self._save_manager_scan_loading then
 		return
