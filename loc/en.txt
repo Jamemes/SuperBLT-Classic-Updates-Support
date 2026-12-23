@@ -147,4 +147,6 @@
 	"sblt_cus_quit_game" : "Quit game",
 	"sblt_cus_load_backup" : "Load from Backup",
 	"sblt_cus_continue_fresh" : "Continue",
+	"sblt_cus_fresh_save_confirm_title" : "Start with fresh progress?",
+	"sblt_cus_fresh_save_confirm_text" : "The current progress save will be replaced with a new clean save. Your local backup files will not be changed.",
 }

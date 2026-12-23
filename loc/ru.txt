@@ -140,4 +140,6 @@
 	"sblt_cus_quit_game" : "Выйти из игры",
 	"sblt_cus_load_backup" : "Загрузить из бэкапа",
 	"sblt_cus_continue_fresh" : "Продолжить",
+	"sblt_cus_fresh_save_confirm_title" : "Начать с чистого прогресса?",
+	"sblt_cus_fresh_save_confirm_text" : "Текущее сохранение прогресса будет заменено новым чистым сохранением. Локальные резервные копии не будут затронуты.",
 }

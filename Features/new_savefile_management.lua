@@ -406,9 +406,14 @@ function SavefileManager:preserved_job_dialog(data)
 end
 
 function SavefileManager:_start_new_progress()
-	-- This is the same clear-progress path used by the first-run save-file
-	-- port dialog when no previous save exists. do_clear_progress() clears
-	-- the active progress state before the first clean save is written.
+	-- A failed first save load can leave Global.save_slots uninitialized.
+	-- Start from a clean profile: only slot 1 is selected; slots 2-10 stay empty.
+	Global.save_slots = {current_slot = 1}
+	Global.savefile_manager = Global.savefile_manager or {}
+	Global.savefile_manager.progress_loaded = false
+	self._empty_slot = nil
+
+	-- Use the same clean-progress initialization as the first-run clear action.
 	local new_data = {}
 	self:perform_save(new_data)
 	if new_data.UserManager then
@@ -438,6 +443,29 @@ function SavefileManager:_continue_without_loading_save()
 			end
 		end
 	end
+end
+
+function SavefileManager:_confirm_continue_without_loading_save(status, selected_slot)
+	managers.system_menu:show({
+		title = managers.localization:text("sblt_cus_fresh_save_confirm_title"),
+		text = managers.localization:text("sblt_cus_fresh_save_confirm_text"),
+		focus_button = 2,
+		button_list = {
+			{
+				text = managers.localization:text("dialog_yes"),
+				callback_func = function()
+					self:_continue_without_loading_save()
+				end
+			},
+			{
+				text = managers.localization:text("dialog_no"),
+				cancel_button = true,
+				callback_func = function()
+					self:_show_save_read_error_dialog(status, selected_slot)
+				end
+			}
+		}
+	})
 end
 
 function SavefileManager:_show_save_read_error_dialog(status, selected_slot)
@@ -489,7 +517,7 @@ function SavefileManager:_show_save_read_error_dialog(status, selected_slot)
 	table.insert(button_list, {
 		text = managers.localization:text("sblt_cus_continue_fresh"),
 		callback_func = function()
-			self:_continue_without_loading_save()
+			self:_confirm_continue_without_loading_save(status, selected_slot)
 		end
 	})
 	table.insert(button_list, {
