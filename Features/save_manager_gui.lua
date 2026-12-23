@@ -418,7 +418,10 @@ end
 
 function SaveManagerGui:_handle_action(action)
 	local save_manager = manager()
-	local target_slot = tonumber(save_manager._save_manager_target_slot) or 1
+	local target_slot = tonumber(save_manager._save_manager_target_slot)
+	if not save_manager._save_manager_startup_overlay then
+		target_slot = target_slot or tonumber((Global.save_slots or {}).current_slot) or 1
+	end
 	local data = action.data
 
 	if action.action == "select_slot" then
