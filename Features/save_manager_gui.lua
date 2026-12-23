@@ -78,7 +78,9 @@ local function error_hint(status)
 end
 
 function SaveManagerGui:_setup(is_start_page, component_data)
+	local save_manager = manager()
 	self._sblt_cus_startup_overlay = component_data and component_data.sblt_cus_startup_overlay == true
+		or save_manager and save_manager._save_manager_startup_overlay == true
 	SaveManagerGui.super._setup(self, is_start_page, component_data)
 
 	self._title_text:hide()
