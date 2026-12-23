@@ -126,7 +126,7 @@ function SavefileManager:ported_data_fix()
 		pattern = "textures"
 	}
 
-	local function weapon_is_compatible(item)
+	local function weapon_is_compatible(item, category)
 		if type(item) ~= "table" or type(item.weapon_id) ~= "string" or type(item.factory_id) ~= "string" then
 			return false
 		end
@@ -135,7 +135,7 @@ function SavefileManager:ported_data_fix()
 		if not weapon_tweak or not factory_tweak then
 			return false
 		end
-		local expected_selection = item.category == "primaries" and 2 or item.category == "secondaries" and 1
+		local expected_selection = category == "primaries" and 2 or category == "secondaries" and 1
 		if expected_selection and weapon_tweak.use_data and weapon_tweak.use_data.selection_index ~= expected_selection then
 			return false
 		end
@@ -210,7 +210,7 @@ function SavefileManager:ported_data_fix()
 		if category == "masks" then
 			return mask_is_compatible(item)
 		end
-		return weapon_is_compatible(item)
+		return weapon_is_compatible(item, category)
 	end
 
 	local function get_default_weapon(category)
