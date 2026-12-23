@@ -521,6 +521,9 @@ local function apply_restored_data(manager, data, entry, on_success, on_failure)
 	end
 
 	local ok, error_text = pcall(function()
+		if manager._save_manager_startup_overlay and manager._save_manager_target_slot then
+			data.current_slot = manager._save_manager_target_slot
+		end
 		manager:perform_load(data, nil)
 	end)
 	manager._local_restore_profile_directory = nil
