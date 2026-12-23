@@ -405,6 +405,38 @@ function SavefileManager:preserved_job_dialog(data)
 	})
 end
 
+local function has_current_save_progress()
+	-- This flag is set only after perform_load has completed successfully.
+	return Global and Global.savefile_manager and Global.savefile_manager.progress_loaded == true or false
+end
+
+function SavefileManager:_handle_save_read_error(status)
+	if BLT and BLT.Log then
+		BLT:Log(LogLevel.ERROR, "[SBLT CUS] Save read failed: " .. tostring(status))
+	end
+
+	-- Do not interrupt users whose progress has already loaded successfully.
+	-- Show one informational warning only when no progress was loaded.
+	if not has_current_save_progress() then
+		message_dialog(
+			managers.localization:text("sblt_cus_save_read_warning_title"),
+			managers.localization:text("sblt_cus_save_read_warning_text")
+		)
+	end
+end
+
+local function get_save_load_status(save_data)
+	if not save_data then
+		return "NO_RESULT"
+	end
+
+	local ok, status = pcall(function()
+		return table.get_key(SaveData, save_data:status())
+	end)
+
+	return ok and status or "UNKNOWN_ERROR"
+end
+
 function SavefileManager:_load(selected_slot)
 	if type(SaveGameManager) == "userdata" then
 		local task_data = {
@@ -416,18 +448,24 @@ function SavefileManager:_load(selected_slot)
 
 		SaveGameManager:load(task_data, function(_, result_data)
 			local slot_data = type_name(result_data) == "table" and result_data[selected_slot or self.PROGRESS_SLOT]
-			if slot_data then
-				if slot_data.status ~= "OK" then
-					message_dialog(managers.localization:text("sblt_cus_new_save_system"), string.format(slot_data.status == "FILE_NOT_FOUND" and managers.localization:text("sblt_cus_savefile_not_found") or managers.localization:text("sblt_cus_save_not_loaded"), slot_data.status), function()
-						if slot_data.status == "FILE_NOT_FOUND" then
-							self:perform_load(slot_data.data, selected_slot)
-						else
-							self:_load(selected_slot)
-						end
-					end, slot_data.status ~= "FILE_NOT_FOUND" and managers.localization:text("sblt_cus_try_again"))
-				else
-					self:perform_load(slot_data.data, selected_slot)
-				end
+			if not slot_data then
+				self:_handle_save_read_error("NO_RESULT")
+				return
+			end
+
+			if slot_data.status == "FILE_NOT_FOUND" then
+				-- A missing file is handled by the existing progress-port flow.
+				message_dialog(
+					managers.localization:text("sblt_cus_new_save_system"),
+					string.format(managers.localization:text("sblt_cus_savefile_not_found"), slot_data.status),
+					function()
+						self:perform_load(slot_data.data, selected_slot)
+					end
+				)
+			elseif slot_data.status ~= "OK" then
+				self:_handle_save_read_error(slot_data.status)
+			else
+				self:perform_load(slot_data.data, selected_slot)
 			end
 		end)
 	elseif type(NewSave) == "userdata" then
@@ -437,15 +475,12 @@ function SavefileManager:_load(selected_slot)
 		})
 
 		table.insert(self._task_queue, SavefileTaskHandler:new(task, 2, function(save_data)
-			local status = table.get_key(SaveData, save_data:status())
-			if status ~= "OK" then
-				message_dialog(managers.localization:text("sblt_cus_new_save_system"), string.format(status == "FILE_NOT_FOUND" and managers.localization:text("sblt_cus_savefile_not_found") or managers.localization:text("sblt_cus_save_not_loaded"), status), function()
-					if status == "FILE_NOT_FOUND" then
-						self:perform_load(save_data:information(), selected_slot)
-					else
-						self:_load(selected_slot)
-					end
-				end, status ~= "FILE_NOT_FOUND" and managers.localization:text("sblt_cus_try_again"))
+			local status = get_save_load_status(save_data)
+			if status == "FILE_NOT_FOUND" then
+				-- A missing file is handled by the existing progress-port flow.
+				self:perform_load(save_data and save_data:information(), selected_slot)
+			elseif status ~= "OK" then
+				self:_handle_save_read_error(status)
 			else
 				self:perform_load(save_data:information(), selected_slot)
 			end
