@@ -296,8 +296,29 @@ function SavefileManager:_save_manager_restore_backup(entry, target_slot)
 	})
 end
 
+function SavefileManager:_save_manager_activate_slot(target_slot, allow_version_mismatch)
+	local ok, error_text = pcall(function()
+		if Global.save_slots.current_slot ~= target_slot or not Global.savefile_manager.progress_loaded then
+			self:perform_slot_change(target_slot, allow_version_mismatch == true)
+		end
+	end)
+	if not ok then
+		self:show_save_manager({
+			target_slot = target_slot,
+			error_status = "SLOT_SWITCH_FAILED",
+			error_detail = tostring(error_text)
+		})
+		return
+	end
+	self._save_manager_target_slot = target_slot
+	self._save_manager_error_status = nil
+	self._save_manager_retry_slot = nil
+	self:show_save_manager({target_slot = target_slot})
+end
+
 function SavefileManager:_save_manager_load_selected_slot(target_slot)
-	local data = Global.save_slots and Global.save_slots[target_slot]
+	local slots = Global.save_slots or {}
+	local data = slots[target_slot]
 	if not slot_has_data(data) then
 		managers.system_menu:show({
 			title = loc("sblt_cus_save_manager_title"),
@@ -326,23 +347,38 @@ function SavefileManager:_save_manager_load_selected_slot(target_slot)
 		return
 	end
 
-	local ok, error_text = pcall(function()
-		if Global.save_slots.current_slot ~= target_slot then
-			self:perform_slot_change(target_slot)
-		end
-	end)
-	if not ok then
-		self:show_save_manager({
-			target_slot = target_slot,
-			error_status = "SLOT_SWITCH_FAILED",
-			error_detail = tostring(error_text)
+	local current_key = managers.network and managers.network.matchmake and managers.network.matchmake._BUILD_SEARCH_INTEREST_KEY
+	local saved_key = data.game_version
+	local is_switching_slot = tonumber(slots.current_slot) ~= tonumber(target_slot)
+	if is_switching_slot and saved_key and current_key and saved_key ~= current_key then
+		managers.system_menu:show({
+			title = loc("sblt_cus_save_manager_key_mismatch_title"),
+			text = loc("sblt_cus_save_manager_key_mismatch", {
+				SLOT = tostring(target_slot),
+				SAVED_KEY = tostring(saved_key),
+				CURRENT_KEY = tostring(current_key)
+			}),
+			focus_button = 2,
+			button_list = {
+				{
+					text = loc("dialog_yes"),
+					callback_func = function()
+						self:_save_manager_activate_slot(target_slot, true)
+					end
+				},
+				{
+					text = loc("dialog_no"),
+					cancel_button = true,
+					callback_func = function()
+						self:show_save_manager({target_slot = target_slot})
+					end
+				}
+			}
 		})
 		return
 	end
-	self._save_manager_target_slot = target_slot
-	self._save_manager_error_status = nil
-	self._save_manager_retry_slot = nil
-	self:show_save_manager({target_slot = target_slot})
+
+	self:_save_manager_activate_slot(target_slot, false)
 end
 
 function SavefileManager:_save_manager_start_fresh(target_slot)
