@@ -195,5 +195,7 @@
 	"sblt_cus_incompatible_reason_incomplete_mask_blueprint": "В чертеже маски $ITEM; отсутствует обязательный компонент.",
 	"sblt_cus_incompatible_reason_missing_mask_component": "Один из компонентов маски $ITEM; отсутствует в текущей версии игры.",
 	"sblt_cus_incompatible_reason_invalid_mask_component_global_value": "Для одного из компонентов маски $ITEM; не найден поддерживаемый тип ценности.",
-	"sblt_cus_incompatible_reason_unknown": "Причину несовместимости предмета $ITEM; определить не удалось."
+	"sblt_cus_incompatible_reason_unknown": "Причину несовместимости предмета $ITEM; определить не удалось.",
+	"sblt_cus_restore_weapon": "Вернуть оружие в использование",
+	"sblt_cus_incompatible_reason_weapon_parts": "Оружие $ITEM; есть в этой версии, но часть установленных модулей несовместима. Верните их в инвентарь, чтобы использовать оружие со штатной сборкой."
 }
