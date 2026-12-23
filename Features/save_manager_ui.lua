@@ -589,7 +589,16 @@ function SavefileManager:_save_manager_render_node(node)
 end
 
 function SavefileManager:_save_manager_retry()
-	self:_load(self._save_manager_retry_slot)
+	local retry_slot = self._save_manager_retry_slot
+	self:_load(retry_slot, function()
+		self._save_manager_error_status = nil
+		self._save_manager_retry_slot = nil
+		self._save_manager_error_detail = nil
+		self:show_save_manager({
+			target_slot = self._save_manager_target_slot or 1,
+			refresh = true
+		})
+	end)
 end
 
 SBLTCUSSaveManagerInitiator = SBLTCUSSaveManagerInitiator or class()

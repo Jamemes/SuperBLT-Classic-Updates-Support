@@ -617,7 +617,12 @@ function SavefileManager:restore_local_periodic_backup(entry, on_success, on_fai
 			local task = NewSave:load({save_slots = local_progress_slot(self), save_system = LOCAL_SAVE_SYSTEM})
 			table.insert(self._task_queue, SavefileTaskHandler:new(task, 2, function(save_data)
 				on_loaded(save_data and save_data:information(), get_save_status(save_data))
-			end, function() end, "local_backup_restore"))
+			end, function(reason)
+				self._local_restore_profile_directory = nil
+				self._local_restore_busy = nil
+				log_backup("local backup load task failed: " .. tostring(reason or "unknown error"), true)
+				if type(on_failure) == "function" then on_failure(reason or "LOAD_FAILED") end
+			end, "local_backup_restore"))
 		end)
 		if not started then
 			self._local_restore_profile_directory = nil
