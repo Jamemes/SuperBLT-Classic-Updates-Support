@@ -177,7 +177,7 @@
 	"sblt_cus_save_manager_refresh_help": "Scan the native save slots again and reload the list of local backups.",
 	"sblt_cus_fresh_save_confirm_title": "Start with fresh progress?",
 	"sblt_cus_fresh_save_confirm_text": "The current progress save will be replaced with a new clean save. Your local backup files will not be changed.",
-	"sblt_cus_incompatible_item": "Incompatible item - cannot equip or modify",
+	"sblt_cus_incompatible_item": "Incompatible with this game version",
 	"sblt_cus_incompatible_suffix": "(Incompatible)",
 	"sblt_cus_incompatible_reason_invalid_weapon_data": "The saved data for weapon $ITEM; is incomplete or malformed.",
 	"sblt_cus_incompatible_reason_missing_weapon": "Weapon $ITEM; is not present in this game version.",
