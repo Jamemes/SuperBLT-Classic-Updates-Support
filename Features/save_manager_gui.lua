@@ -444,28 +444,41 @@ function SaveManagerGui:mouse_released(button, x, y)
 	return SaveManagerGui.super.mouse_released(self, button, x, y)
 end
 
-function SaveManagerGui:mouse_wheel_up(x, y)
-	if alive(self._root) and self._root:inside(x, y) then
-		local width = self._root:w()
-		local left_w = math.floor((width - 20 - 12) * 0.39)
-		local right_x = 10 + left_w + 12
-		if x >= right_x then
-			self._import_page = math.max(1, self._import_page - 1)
-			self:refresh()
-		end
+function SaveManagerGui:_scroll_list(direction, x, y)
+	if not alive(self._root) or not self._root:inside(x, y) then
+		return
 	end
+
+	local width = self._root:w()
+	local height = self._root:h()
+	local margin = 10
+	local gap = 12
+	local header_h = 58
+	local save_manager = manager()
+	local error_h = save_manager._save_manager_error_status and 58 or 0
+	local content_y = header_h + error_h + (error_h > 0 and 8 or 0) + 6
+	local content_h = math.max(170, height - content_y - margin)
+	local left_w = math.floor((width - margin * 2 - gap) * 0.39)
+	local right_x = margin + left_w + gap
+	local import_h = math.floor((content_h - 10) * 0.57)
+	local backup_y = content_y + import_h + 10
+
+	if x < right_x then
+		return
+	elseif y >= backup_y then
+		self._backup_page = math.max(1, self._backup_page + direction)
+	else
+		self._import_page = math.max(1, self._import_page + direction)
+	end
+	self:refresh()
+end
+
+function SaveManagerGui:mouse_wheel_up(x, y)
+	self:_scroll_list(-1, x, y)
 end
 
 function SaveManagerGui:mouse_wheel_down(x, y)
-	if alive(self._root) and self._root:inside(x, y) then
-		local width = self._root:w()
-		local left_w = math.floor((width - 20 - 12) * 0.39)
-		local right_x = 10 + left_w + 12
-		if x >= right_x then
-			self._import_page = self._import_page + 1
-			self:refresh()
-		end
-	end
+	self:_scroll_list(1, x, y)
 end
 
 -- CoreMenuData loads this node into both the main menu and pause menu trees.
