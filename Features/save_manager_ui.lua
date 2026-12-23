@@ -195,23 +195,117 @@ function SavefileManager:show_save_manager(options)
 		self:_save_manager_scan_sources()
 	end
 
-	local ok, error_text = pcall(function()
-		if not managers or not managers.menu or type(managers.menu.open_node) ~= "function" then
-			error("MenuManager:open_node is unavailable")
+	local function open_native_manager()
+		local ok, error_text = pcall(function()
+			if not managers or not managers.menu or type(managers.menu.open_node) ~= "function" then
+				error("MenuManager:open_node is unavailable")
+			end
+			local active = managers.menu:active_menu()
+			local active_node = active and active.logic and active.logic:selected_node()
+			local is_open = active_node and active_node:parameters() and active_node:parameters().name == SAVE_MANAGER_NODE
+			if is_open then
+				refresh_manager_component()
+			else
+				managers.menu:open_node(SAVE_MANAGER_NODE)
+			end
+		end)
+		if not ok then
+			log_manager("could not open native manager menu: " .. tostring(error_text), true)
+			self:_save_manager_open_fallback()
 		end
-		local active = managers.menu:active_menu()
-		local active_node = active and active.logic and active.logic:selected_node()
-		local is_open = active_node and active_node:parameters() and active_node:parameters().name == SAVE_MANAGER_NODE
-		if is_open then
-			refresh_manager_component()
-		else
-			managers.menu:open_node(SAVE_MANAGER_NODE)
-		end
-	end)
-	if not ok then
-		log_manager("could not open native manager menu: " .. tostring(error_text), true)
-		self:_save_manager_open_fallback()
 	end
+
+	-- During startup, the title screen has not opened menu_main yet. The
+	-- version-mismatch path intentionally leaves progress_loaded false, so the
+	-- title screen would otherwise wait forever. Switch to menu_main first,
+	-- then open the custom node after MenuMainState has created the menu tree.
+	local state_machine = rawget(_G, "game_state_machine")
+	local state_name
+	if state_machine then
+		local state_ok, current_name = pcall(function()
+			return state_machine:current_state_name()
+		end)
+		if state_ok then
+			state_name = current_name
+		end
+	end
+
+	if state_name == "menu_titlescreen" then
+		self._save_manager_startup_options = options
+		if self._save_manager_startup_opening then
+			return
+		end
+		self._save_manager_startup_opening = true
+		self._save_manager_startup_transition_requested = nil
+
+		local attempts = 0
+		local delayed_id = "SBLT_CUS_SaveManager.OpenAfterTitleScreen"
+		local function try_open_after_title_screen()
+			attempts = attempts + 1
+			local machine = rawget(_G, "game_state_machine")
+			local current_state
+			if machine then
+				local state_ok, name = pcall(function()
+					return machine:current_state_name()
+				end)
+				if state_ok then
+					current_state = name
+				end
+			end
+
+			if current_state == "menu_titlescreen" then
+				if not self._save_manager_startup_transition_requested then
+					self._save_manager_startup_transition_requested = true
+					local transition_ok, transition_error = pcall(function()
+						machine:change_state_by_name("menu_main")
+					end)
+					if not transition_ok then
+						log_manager("could not leave title screen: " .. tostring(transition_error), true)
+					end
+				end
+			elseif current_state == "menu_main" then
+				local menu_active = false
+				pcall(function()
+					menu_active = managers.menu and managers.menu:is_active() or false
+				end)
+				if menu_active then
+					self._save_manager_startup_opening = nil
+					self._save_manager_startup_transition_requested = nil
+					local pending_options = self._save_manager_startup_options or options
+					self._save_manager_startup_options = nil
+					open_native_manager()
+					return
+				end
+			elseif managers.menu and managers.menu:is_active() then
+				self._save_manager_startup_opening = nil
+				self._save_manager_startup_transition_requested = nil
+				self._save_manager_startup_options = nil
+				open_native_manager()
+				return
+			end
+
+			if attempts < 200 and DelayedCalls and type(DelayedCalls.Add) == "function" then
+				DelayedCalls:Add(delayed_id, 0.1, try_open_after_title_screen)
+			else
+				self._save_manager_startup_opening = nil
+				self._save_manager_startup_transition_requested = nil
+				self._save_manager_startup_options = nil
+				log_manager("timed out waiting for the main menu to open the save manager", true)
+				self:_save_manager_open_fallback()
+			end
+		end
+
+		if DelayedCalls and type(DelayedCalls.Add) == "function" then
+			DelayedCalls:Add(delayed_id, 0.1, try_open_after_title_screen)
+		else
+			self._save_manager_startup_opening = nil
+			self._save_manager_startup_options = nil
+			self:_save_manager_open_fallback()
+		end
+		return
+	end
+
+	open_native_manager()
 end
 
 function SavefileManager:_save_manager_refresh_sources()
