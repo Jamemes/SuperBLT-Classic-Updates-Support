@@ -200,8 +200,14 @@ function SavefileManager:show_save_manager(options)
 			if not managers or not managers.menu or type(managers.menu.open_node) ~= "function" then
 				error("MenuManager:open_node is unavailable")
 			end
+			if not managers.menu:is_active() then
+				error("MenuManager is not active; no menu tree is available")
+			end
 			local active = managers.menu:active_menu()
-			local active_node = active and active.logic and active.logic:selected_node()
+			if not active then
+				error("MenuManager has no active menu tree")
+			end
+			local active_node = active.logic and active.logic:selected_node()
 			local is_open = active_node and active_node:parameters() and active_node:parameters().name == SAVE_MANAGER_NODE
 			if is_open then
 				refresh_manager_component()
@@ -230,8 +236,12 @@ function SavefileManager:show_save_manager(options)
 		end
 	end
 
-	if state_name == "menu_titlescreen" then
-		self._save_manager_startup_options = options
+	local menu_active = false
+	pcall(function()
+		menu_active = managers.menu and managers.menu:is_active() or false
+	end)
+
+	if state_name == "menu_titlescreen" or (state_name == "menu_main" and not menu_active) then
 		if self._save_manager_startup_opening then
 			return
 		end
@@ -263,23 +273,19 @@ function SavefileManager:show_save_manager(options)
 						log_manager("could not leave title screen: " .. tostring(transition_error), true)
 					end
 				end
-			elseif current_state == "menu_main" then
-				local menu_active = false
-				pcall(function()
-					menu_active = managers.menu and managers.menu:is_active() or false
-				end)
-				if menu_active then
-					self._save_manager_startup_opening = nil
-					self._save_manager_startup_transition_requested = nil
-					local pending_options = self._save_manager_startup_options or options
-					self._save_manager_startup_options = nil
-					open_native_manager()
-					return
-				end
-			elseif managers.menu and managers.menu:is_active() then
+			local current_menu_active = false
+			pcall(function()
+				current_menu_active = managers.menu and managers.menu:is_active() or false
+			end)
+
+			if current_state == "menu_main" and current_menu_active then
 				self._save_manager_startup_opening = nil
 				self._save_manager_startup_transition_requested = nil
-				self._save_manager_startup_options = nil
+				open_native_manager()
+				return
+			elseif current_state ~= "menu_titlescreen" and current_menu_active then
+				self._save_manager_startup_opening = nil
+				self._save_manager_startup_transition_requested = nil
 				open_native_manager()
 				return
 			end
@@ -289,7 +295,6 @@ function SavefileManager:show_save_manager(options)
 			else
 				self._save_manager_startup_opening = nil
 				self._save_manager_startup_transition_requested = nil
-				self._save_manager_startup_options = nil
 				log_manager("timed out waiting for the main menu to open the save manager", true)
 				self:_save_manager_open_fallback()
 			end
@@ -299,7 +304,6 @@ function SavefileManager:show_save_manager(options)
 			DelayedCalls:Add(delayed_id, 0.1, try_open_after_title_screen)
 		else
 			self._save_manager_startup_opening = nil
-			self._save_manager_startup_options = nil
 			self:_save_manager_open_fallback()
 		end
 		return
