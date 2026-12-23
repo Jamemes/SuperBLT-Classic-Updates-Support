@@ -184,6 +184,14 @@ function SavefileManager:_save_manager_close_startup_overlay()
 		end
 	end
 
+	if self._save_manager_startup_root_menu_open and managers and managers.menu then
+		local close_ok, close_error = pcall(managers.menu.close_menu, managers.menu, "menu_main")
+		if not close_ok then
+			log_manager("could not close temporary startup menu root: " .. tostring(close_error), true)
+		end
+		self._save_manager_startup_root_menu_open = nil
+	end
+
 	return true
 end
 
@@ -221,60 +229,61 @@ function SavefileManager:_save_manager_open_startup_overlay()
 	local delayed_id = "SBLT_CUS_SaveManager.OpenOnTitleScreen"
 	local function try_open()
 		attempts = attempts + 1
+		local menu = managers and managers.menu
 		local component_manager = managers and managers.menu_component
-		local create_component = component_manager and component_manager.create_open_sblt_cus_save_manager_gui
-		local get_component = component_manager and component_manager.open_sblt_cus_save_manager_gui
 
-		if type(create_component) == "function" and type(get_component) == "function"
-			and component_manager._ws and component_manager._fullscreen_ws and SaveManagerGui then
+		if menu and type(menu.open_menu) == "function" and type(menu.open_node) == "function"
+			and component_manager and type(component_manager.open_sblt_cus_save_manager_gui) == "function" then
 			local ok, error_text = pcall(function()
-				local existing = get_component(component_manager)
-				if existing then
-					component_manager:close_open_sblt_cus_save_manager_gui()
+				local active = menu:active_menu()
+				if not active then
+					-- Create the normal menu input/renderer tree while keeping the
+					-- game state on menu_titlescreen. The save manager is opened as
+					-- its top node and blocks the title screen until progress loads.
+					menu:open_menu("menu_main")
+					self._save_manager_startup_root_menu_open = true
+					menu:input_enabled(true)
+					active = menu:active_menu()
+				end
+				if not active then
+					error("main menu did not create an active menu tree")
 				end
 
-				-- MenuGuiComponentGeneric only needs parameters(). Supplying a
-				-- lightweight node lets the same SaveManagerGui render directly on
-				-- MenuComponentManager's workspace, without opening menu_main.
-				local startup_node = {
-					parameters = function()
-						return {
-							menu_component_data = {
-								sblt_cus_startup_overlay = true
-							}
-						}
-					end
-				}
-
-				create_component(component_manager, startup_node)
-				local component = get_component(component_manager)
-				if not component then
-					error("SaveManagerGui component was not created")
+				local active_node = active.logic and active.logic:selected_node()
+				local node_is_open = active_node and active_node:parameters()
+					and active_node:parameters().name == SAVE_MANAGER_NODE
+				if not node_is_open then
+					menu:open_node(SAVE_MANAGER_NODE)
 				end
-				component._sblt_cus_startup_overlay = true
 			end)
 
-			if ok then
-				self._save_manager_startup_opening = nil
-				log_manager("startup save manager opened on title screen")
-				return
+			if not ok then
+				log_manager("could not open startup save manager node: " .. tostring(error_text), true)
+			else
+				local active = menu:active_menu()
+				local active_node = active and active.logic and active.logic:selected_node()
+				local node_is_open = active_node and active_node:parameters()
+					and active_node:parameters().name == SAVE_MANAGER_NODE
+				local component = component_manager:open_sblt_cus_save_manager_gui()
+				if node_is_open or component then
+					self._save_manager_startup_opening = nil
+					log_manager("startup save manager opened before menu_titlescreen transition")
+					return
+				end
 			end
-
-			log_manager("could not create title-screen save manager: " .. tostring(error_text), true)
 		end
 
 		if attempts < 200 and DelayedCalls and type(DelayedCalls.Add) == "function" then
 			DelayedCalls:Add(delayed_id, 0.1, try_open)
 		else
 			self._save_manager_startup_opening = nil
-			log_manager("timed out waiting for MenuComponentManager startup workspaces", true)
+			log_manager("timed out creating the startup menu tree/save manager node", true)
 			self:_save_manager_open_fallback()
 		end
 	end
 
 	try_open()
 end
-
 function SavefileManager:show_save_manager(options)
 	options = options or {}
 	if _G.LuaNetworking and _G.LuaNetworking:IsMultiplayer() then
