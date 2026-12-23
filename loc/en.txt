@@ -200,5 +200,7 @@
 	"sblt_cus_incompatible_reason_incomplete_mask_blueprint": "The blueprint for mask $ITEM; is missing a required component.",
 	"sblt_cus_incompatible_reason_missing_mask_component": "One of the components on mask $ITEM; is not present in this game version.",
 	"sblt_cus_incompatible_reason_invalid_mask_component_global_value": "No supported DLC or reward value exists for one of the components on mask $ITEM;.",
-	"sblt_cus_incompatible_reason_unknown": "The incompatibility reason for item $ITEM; could not be determined."
+	"sblt_cus_incompatible_reason_unknown": "The incompatibility reason for item $ITEM; could not be determined.",
+	"sblt_cus_restore_weapon": "Restore weapon for use",
+	"sblt_cus_incompatible_reason_weapon_parts": "Weapon $ITEM; exists in this build, but some installed parts are incompatible. Return those parts to inventory to use the weapon with a safe blueprint."
 }
