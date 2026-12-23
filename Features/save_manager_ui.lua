@@ -326,8 +326,8 @@ function SavefileManager:show_save_manager(options)
 			self._save_manager_startup_initialized = true
 			self._save_manager_target_slot = nil
 			Global.save_slots = type(Global.save_slots) == "table" and Global.save_slots or {}
-			-- No slot is considered active until the player explicitly chooses one.
-			Global.save_slots.current_slot = nil
+			-- Keep the cached cursor for code that reads it, but do not display
+			-- that slot as selected in the startup manager before user input.
 			Global.savefile_manager = Global.savefile_manager or {}
 			Global.savefile_manager.progress_loaded = false
 		elseif options.target_slot ~= nil then
