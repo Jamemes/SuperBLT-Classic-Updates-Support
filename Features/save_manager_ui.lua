@@ -263,16 +263,16 @@ function SavefileManager:show_save_manager(options)
 				end
 			end
 
-			if current_state == "menu_titlescreen" then
-				if not self._save_manager_startup_transition_requested then
-					self._save_manager_startup_transition_requested = true
-					local transition_ok, transition_error = pcall(function()
-						machine:change_state_by_name("menu_main")
-					end)
-					if not transition_ok then
-						log_manager("could not leave title screen: " .. tostring(transition_error), true)
-					end
+			if current_state == "menu_titlescreen" and not self._save_manager_startup_transition_requested then
+				self._save_manager_startup_transition_requested = true
+				local transition_ok, transition_error = pcall(function()
+					machine:change_state_by_name("menu_main")
+				end)
+				if not transition_ok then
+					log_manager("could not leave title screen: " .. tostring(transition_error), true)
 				end
+			end
+
 			local current_menu_active = false
 			pcall(function()
 				current_menu_active = managers.menu and managers.menu:is_active() or false
@@ -299,7 +299,6 @@ function SavefileManager:show_save_manager(options)
 				self:_save_manager_open_fallback()
 			end
 		end
-
 		if DelayedCalls and type(DelayedCalls.Add) == "function" then
 			DelayedCalls:Add(delayed_id, 0.1, try_open_after_title_screen)
 		else
