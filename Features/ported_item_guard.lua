@@ -212,6 +212,137 @@ if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_weapon_regi
 	BlackMarketManager._sblt_cus_weapon_registry_guard_installed = true
 end
 
+-- Update 2's BlackMarketManager load path can leave boolean values in
+-- crafted_items. Later name/stat accessors expect a table and index fields
+-- such as .custom_name/.factory_id, causing the inventory to crash.
+if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_crafted_slot_sanitizer_installed then
+	local function sanitize_crafted_category(crafted_items, category, stash)
+		local items = type(crafted_items) == "table" and crafted_items[category]
+		if type(items) ~= "table" then
+			return
+		end
+
+		for slot, item in pairs(items) do
+			if type(item) ~= "table" then
+				if type(stash) == "table" then
+					local stash_key = "sblt_invalid_crafted_" .. tostring(category) .. "_" .. tostring(slot)
+					stash[stash_key] = {
+						category = category,
+						slot = slot,
+						invalid_value_type = type(item),
+						invalid_value = tostring(item)
+					}
+				end
+				items[slot] = nil
+			end
+		end
+	end
+
+	local function sanitize_weapon_registry(registry)
+		if type(registry) ~= "table" then
+			return
+		end
+
+		for weapon_id, state in pairs(registry) do
+			if type(state) ~= "table" then
+				local weapon_tweak = type(weapon_id) == "string" and tweak_data.weapon[weapon_id]
+				if type(weapon_tweak) ~= "table" then
+					registry[weapon_id] = nil
+				else
+					local factory_id
+					if managers.weapon_factory and type(managers.weapon_factory.get_factory_id_by_weapon_id) == "function" then
+						local ok, result = pcall(managers.weapon_factory.get_factory_id_by_weapon_id, managers.weapon_factory, weapon_id)
+						if ok then
+							factory_id = result
+						end
+					end
+
+					local is_default, level, got_parent = false, 0, false
+					if managers.upgrades and type(managers.upgrades.get_value) == "function" then
+						local ok, default_value, level_value, parent_value = pcall(managers.upgrades.get_value, managers.upgrades, weapon_id)
+						if ok then
+							is_default = default_value == true
+							level = tonumber(level_value) or 0
+							got_parent = parent_value == true
+						end
+					end
+
+					local use_data = type(weapon_tweak.use_data) == "table" and weapon_tweak.use_data
+					local unlocked = state == true
+					registry[weapon_id] = {
+						owned = unlocked,
+						unlocked = unlocked,
+						equipped = false,
+						factory_id = factory_id,
+						selection_index = use_data and use_data.selection_index,
+						level = level,
+						skill_based = got_parent or (not is_default and level == 0 and not weapon_tweak.global_value)
+					}
+				end
+			end
+		end
+	end
+
+	local original_blackmarket_load = Hooks:GetFunction(BlackMarketManager, "load")
+	if type(original_blackmarket_load) == "function" then
+		Hooks:PreHook(BlackMarketManager, "load", "SBLT_CUS_SanitizeLegacyBlackMarketBeforeLoad", function(self, data)
+			local stash = type(data) == "table" and type(data.stashed_items) == "table" and data.stashed_items or nil
+			local incoming_blackmarket = type(data) == "table" and data.blackmarket
+			if type(incoming_blackmarket) == "table" then
+				sanitize_crafted_category(incoming_blackmarket.crafted_items, "primaries", stash)
+				sanitize_crafted_category(incoming_blackmarket.crafted_items, "secondaries", stash)
+				sanitize_crafted_category(incoming_blackmarket.crafted_items, "masks", stash)
+				sanitize_weapon_registry(incoming_blackmarket.weapons)
+			end
+
+			local current_global = self._global
+			if type(current_global) == "table" then
+				sanitize_crafted_category(current_global.crafted_items, "primaries", stash)
+				sanitize_crafted_category(current_global.crafted_items, "secondaries", stash)
+				sanitize_crafted_category(current_global.crafted_items, "masks", stash)
+				sanitize_weapon_registry(current_global.weapons)
+			end
+		end)
+
+		Hooks:PostHook(BlackMarketManager, "load", "SBLT_CUS_RepairLegacyBlackMarketAfterLoad", function(self)
+			local current_global = self._global
+			if type(current_global) ~= "table" then
+				return
+			end
+			sanitize_crafted_category(current_global.crafted_items, "primaries")
+			sanitize_crafted_category(current_global.crafted_items, "secondaries")
+			sanitize_crafted_category(current_global.crafted_items, "masks")
+			sanitize_weapon_registry(current_global.weapons)
+
+			-- Re-establish a valid default only when a malformed slot left the
+			-- category with no usable crafted weapon/mask.
+			for _, category in ipairs({"primaries", "secondaries", "masks"}) do
+				local ok, err = pcall(verify_inert_category, self, category)
+				if not ok then
+					Application:error("[SBLT-CUS] Could not verify sanitized crafted category", category, err)
+				end
+			end
+		end)
+	end
+
+	BlackMarketManager._sblt_cus_crafted_slot_sanitizer_installed = true
+end
+
+-- Defensive accessor guard for any malformed slot introduced after load.
+if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_crafted_accessor_guard_installed then
+	local original_get_crafted_slot = Hooks:GetFunction(BlackMarketManager, "get_crafted_category_slot")
+	if type(original_get_crafted_slot) == "function" then
+		Hooks:OverrideFunction(BlackMarketManager, "get_crafted_category_slot", function(self, category, slot, ...)
+			local item = original_get_crafted_slot(self, category, slot, ...)
+			if item ~= nil and type(item) ~= "table" then
+				return nil
+			end
+			return item
+		end)
+	end
+	BlackMarketManager._sblt_cus_crafted_accessor_guard_installed = true
+end
+
 local function get_compatible_weapon_icon_path(weapon_id, cosmetics)
 	if type(weapon_id) ~= "string" then
 		return nil
