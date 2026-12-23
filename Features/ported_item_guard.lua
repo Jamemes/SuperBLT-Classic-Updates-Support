@@ -424,10 +424,7 @@ end
 
 if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_description_installed then
 	if type(BlackMarketGui.update_info_text) == "function" then
-		-- Set the lock message on the selected slot immediately before the
-		-- game's own update_info_text reads it. This reliably overrides the
-		-- reputation/DLC message on game builds that recreate slot data.
-		Hooks:PreHook(BlackMarketGui, "update_info_text", "SBLT_CUS_Inert_Lock_Text", function(self)
+		Hooks:PostHook(BlackMarketGui, "update_info_text", "SBLT_CUS_Inert_Description", function(self)
 			local slot_data = self._slot_data
 			if not slot_data or not slot_data.sblt_cus_incompatible then
 				return
@@ -436,28 +433,51 @@ if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_description_i
 				return
 			end
 
-			slot_data.unlocked = false
-			slot_data.lock_text = managers.localization:to_upper_text("sblt_cus_incompatible_item") .. "\n"
-		end)
-
-		Hooks:PostHook(BlackMarketGui, "update_info_text", "SBLT_CUS_Inert_Description", function(self)
-			local slot_data = self._slot_data
-			if not slot_data or not slot_data.sblt_cus_incompatible then
+			local info_texts = self._info_texts
+			local lock_text = info_texts and info_texts[3]
+			local description = info_texts and info_texts[4]
+			if not alive(lock_text) or not alive(description) then
 				return
 			end
+
+			-- Write into the actual red lock label control after the game's
+			-- update pass. Some Classic Update builds ignore slot_data.lock_text.
+			local lock_message = managers.localization:to_upper_text("sblt_cus_incompatible_item")
+			self:set_info_text(3, lock_message)
+			local _, _, _, lock_height = lock_text:text_rect()
+			local old_description_top = description:top()
+			local old_description_height = description:h()
+			lock_text:set_h(lock_height)
 
 			local reason = slot_data.sblt_cus_incompatible_description
 			if not reason or reason == "" then
 				reason = managers.localization:text("sblt_cus_incompatible_reason_unknown")
 			end
+			local current_text = description:text() or ""
+			local separator = current_text ~= "" and "\\n\\n" or ""
+			self:set_info_text(4, current_text .. separator .. reason)
+			local _, _, _, description_height = description:text_rect()
+			description:set_h(description_height)
 
-			local description = self._info_texts and self._info_texts[4]
-			if alive(description) then
-				local current_text = description:text() or ""
-				local separator = current_text ~= "" and "\n\n" or ""
-				self:set_info_text(4, current_text .. separator .. reason)
-				local _, _, _, text_height = description:text_rect()
-				description:set_h(text_height)
+			-- Keep the detailed reason below the newly populated red lock line.
+			description:set_top(lock_text:bottom() + 10)
+			local vertical_shift = description:top() - old_description_top + description:h() - old_description_height
+			for index = 5, #info_texts do
+				local text = info_texts[index]
+				if alive(text) then
+					text:set_y(text:y() + vertical_shift)
+					local background = self._info_texts_bg and self._info_texts_bg[index]
+					if alive(background) then
+						background:set_shape(text:shape())
+					end
+				end
+			end
+
+			for index = 3, 4 do
+				local background = self._info_texts_bg and self._info_texts_bg[index]
+				if alive(background) then
+					background:set_shape(info_texts[index]:shape())
+				end
 			end
 		end)
 	end
