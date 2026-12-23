@@ -167,6 +167,114 @@ function SavefileManager:_save_manager_open_fallback()
 	})
 end
 
+function SavefileManager:_save_manager_close_startup_overlay()
+	if not self._save_manager_startup_overlay then
+		return false
+	end
+
+	self._save_manager_startup_overlay = nil
+	self._save_manager_startup_initialized = nil
+	self._save_manager_startup_opening = nil
+
+	local component_manager = managers and managers.menu_component
+	if component_manager and type(component_manager.close_open_sblt_cus_save_manager_gui) == "function" then
+		local ok, close_error = pcall(component_manager.close_open_sblt_cus_save_manager_gui, component_manager)
+		if not ok then
+			log_manager("could not close startup save manager: " .. tostring(close_error), true)
+		end
+	end
+
+	return true
+end
+
+function SavefileManager:_save_manager_finish_startup()
+	if not self._save_manager_startup_overlay then
+		return false
+	end
+	if not (Global.savefile_manager and Global.savefile_manager.progress_loaded) then
+		return false
+	end
+
+	-- The title-screen state resumes its normal transition as soon as it sees
+	-- progress_loaded. Closing the overlay here lets it proceed on the next tick.
+	return self:_save_manager_close_startup_overlay()
+end
+
+function SavefileManager:_save_manager_exit_startup()
+	self:_save_manager_close_startup_overlay()
+
+	local game_setup = rawget(_G, "setup")
+	if game_setup and type(game_setup.quit) == "function" then
+		game_setup:quit()
+	elseif MenuCallbackHandler and MenuCallbackHandler._dialog_quit_yes then
+		MenuCallbackHandler:_dialog_quit_yes()
+	end
+end
+
+function SavefileManager:_save_manager_open_startup_overlay()
+	if self._save_manager_startup_opening then
+		return
+	end
+	self._save_manager_startup_opening = true
+
+	local attempts = 0
+	local delayed_id = "SBLT_CUS_SaveManager.OpenOnTitleScreen"
+	local function try_open()
+		attempts = attempts + 1
+		local component_manager = managers and managers.menu_component
+		local create_component = component_manager and component_manager.create_open_sblt_cus_save_manager_gui
+		local get_component = component_manager and component_manager.open_sblt_cus_save_manager_gui
+
+		if type(create_component) == "function" and type(get_component) == "function"
+			and component_manager._ws and component_manager._fullscreen_ws and SaveManagerGui then
+			local ok, error_text = pcall(function()
+				local existing = get_component(component_manager)
+				if existing then
+					component_manager:close_open_sblt_cus_save_manager_gui()
+				end
+
+				-- MenuGuiComponentGeneric only needs parameters(). Supplying a
+				-- lightweight node lets the same SaveManagerGui render directly on
+				-- MenuComponentManager's workspace, without opening menu_main.
+				local startup_node = {
+					parameters = function()
+						return {
+							menu_component_data = {
+								sblt_cus_startup_overlay = true
+							}
+						}
+					end
+				}
+
+				create_component(component_manager, startup_node)
+				local component = get_component(component_manager)
+				if not component then
+					error("SaveManagerGui component was not created")
+				end
+				component._sblt_cus_startup_overlay = true
+			end)
+
+			if ok then
+				self._save_manager_startup_opening = nil
+				log_manager("startup save manager opened on title screen")
+				return
+			end
+
+			log_manager("could not create title-screen save manager: " .. tostring(error_text), true)
+		end
+
+		if attempts < 200 and DelayedCalls and type(DelayedCalls.Add) == "function" then
+			DelayedCalls:Add(delayed_id, 0.1, try_open)
+		else
+			self._save_manager_startup_opening = nil
+			log_manager("timed out waiting for MenuComponentManager startup workspaces", true)
+			self:_save_manager_open_fallback()
+		end
+	end
+
+	try_open()
+end
+
 function SavefileManager:show_save_manager(options)
 	options = options or {}
 	if _G.LuaNetworking and _G.LuaNetworking:IsMultiplayer() then
@@ -178,9 +286,41 @@ function SavefileManager:show_save_manager(options)
 		return
 	end
 
-	if options.target_slot then
-		self._save_manager_target_slot = tonumber(options.target_slot)
+	local state_machine = rawget(_G, "game_state_machine")
+	local state_name
+	if state_machine then
+		local state_ok, current_name = pcall(function()
+			return state_machine:current_state_name()
+		end)
+		if state_ok then
+			state_name = current_name
+		end
 	end
+
+	local startup_overlay = options.startup_overlay == true
+		or self._save_manager_startup_overlay == true
+		or state_name == "menu_titlescreen"
+
+	if startup_overlay then
+		self._save_manager_startup_overlay = true
+		if not self._save_manager_startup_initialized then
+			self._save_manager_startup_initialized = true
+			self._save_manager_target_slot = nil
+			Global.save_slots = type(Global.save_slots) == "table" and Global.save_slots or {}
+			-- No slot is considered active until the player explicitly chooses one.
+			Global.save_slots.current_slot = nil
+			Global.savefile_manager = Global.savefile_manager or {}
+			Global.savefile_manager.progress_loaded = false
+		end
+		if options.target_slot ~= nil then
+			self._save_manager_target_slot = tonumber(options.target_slot)
+		end
+	else
+		if options.target_slot ~= nil then
+			self._save_manager_target_slot = tonumber(options.target_slot)
+		end
+	end
+
 	if options.error_status then
 		self._save_manager_error_status = tostring(options.error_status)
 		self._save_manager_retry_slot = options.retry_slot
@@ -195,122 +335,35 @@ function SavefileManager:show_save_manager(options)
 		self:_save_manager_scan_sources()
 	end
 
-	local function open_native_manager()
-		local ok, error_text = pcall(function()
-			if not managers or not managers.menu or type(managers.menu.open_node) ~= "function" then
-				error("MenuManager:open_node is unavailable")
-			end
-			if not managers.menu:is_active() then
-				error("MenuManager is not active; no menu tree is available")
-			end
-			local active = managers.menu:active_menu()
-			if not active then
-				error("MenuManager has no active menu tree")
-			end
-			local active_node = active.logic and active.logic:selected_node()
-			local is_open = active_node and active_node:parameters() and active_node:parameters().name == SAVE_MANAGER_NODE
-			if is_open then
-				refresh_manager_component()
-			else
-				managers.menu:open_node(SAVE_MANAGER_NODE)
-			end
-		end)
-		if not ok then
-			log_manager("could not open native manager menu: " .. tostring(error_text), true)
-			self:_save_manager_open_fallback()
-		end
-	end
-
-	-- During startup, the title screen has not opened menu_main yet. The
-	-- version-mismatch path intentionally leaves progress_loaded false, so the
-	-- title screen would otherwise wait forever. Switch to menu_main first,
-	-- then open the custom node after MenuMainState has created the menu tree.
-	local state_machine = rawget(_G, "game_state_machine")
-	local state_name
-	if state_machine then
-		local state_ok, current_name = pcall(function()
-			return state_machine:current_state_name()
-		end)
-		if state_ok then
-			state_name = current_name
-		end
-	end
-
-	local menu_active = false
-	pcall(function()
-		menu_active = managers.menu and managers.menu:is_active() and managers.menu:active_menu() ~= nil or false
-	end)
-
-	if state_name == "menu_titlescreen" or (state_name == "menu_main" and not menu_active) then
-		if self._save_manager_startup_opening then
-			return
-		end
-		self._save_manager_startup_opening = true
-		self._save_manager_startup_transition_requested = nil
-
-		local attempts = 0
-		local delayed_id = "SBLT_CUS_SaveManager.OpenAfterTitleScreen"
-		local function try_open_after_title_screen()
-			attempts = attempts + 1
-			local machine = rawget(_G, "game_state_machine")
-			local current_state
-			if machine then
-				local state_ok, name = pcall(function()
-					return machine:current_state_name()
-				end)
-				if state_ok then
-					current_state = name
-				end
-			end
-
-			if current_state == "menu_titlescreen" and not self._save_manager_startup_transition_requested then
-				self._save_manager_startup_transition_requested = true
-				local transition_ok, transition_error = pcall(function()
-					machine:change_state_by_name("menu_main")
-				end)
-				if not transition_ok then
-					log_manager("could not leave title screen: " .. tostring(transition_error), true)
-				end
-			end
-
-			local current_menu_active = false
-			pcall(function()
-				current_menu_active = managers.menu and managers.menu:is_active() and managers.menu:active_menu() ~= nil or false
-			end)
-
-			if current_state == "menu_main" and current_menu_active then
-				self._save_manager_startup_opening = nil
-				self._save_manager_startup_transition_requested = nil
-				open_native_manager()
-				return
-			elseif current_state ~= "menu_titlescreen" and current_menu_active then
-				self._save_manager_startup_opening = nil
-				self._save_manager_startup_transition_requested = nil
-				open_native_manager()
-				return
-			end
-
-			if attempts < 200 and DelayedCalls and type(DelayedCalls.Add) == "function" then
-				DelayedCalls:Add(delayed_id, 0.1, try_open_after_title_screen)
-			else
-				self._save_manager_startup_opening = nil
-				self._save_manager_startup_transition_requested = nil
-				log_manager("timed out waiting for the main menu to open the save manager", true)
-				self:_save_manager_open_fallback()
-			end
-		end
-		if DelayedCalls and type(DelayedCalls.Add) == "function" then
-			DelayedCalls:Add(delayed_id, 0.1, try_open_after_title_screen)
-		else
-			self._save_manager_startup_opening = nil
-			self:_save_manager_open_fallback()
-		end
+	if startup_overlay then
+		self:_save_manager_open_startup_overlay()
 		return
 	end
 
-	open_native_manager()
+	local ok, error_text = pcall(function()
+		if not managers or not managers.menu or type(managers.menu.open_node) ~= "function" then
+			error("MenuManager:open_node is unavailable")
+		end
+		if not managers.menu:is_active() then
+			error("MenuManager is not active; no menu tree is available")
+		end
+		local active = managers.menu:active_menu()
+		if not active then
+			error("MenuManager has no active menu tree")
+		end
+		local active_node = active.logic and active.logic:selected_node()
+		local is_open = active_node and active_node:parameters() and active_node:parameters().name == SAVE_MANAGER_NODE
+		if is_open then
+			refresh_manager_component()
+		else
+			managers.menu:open_node(SAVE_MANAGER_NODE)
+		end
+	end)
+	if not ok then
+		log_manager("could not open native manager menu: " .. tostring(error_text), true)
+		self:_save_manager_open_fallback()
+	end
 end
-
 function SavefileManager:_save_manager_refresh_sources()
 	self._save_manager_sources = nil
 	self._save_manager_scan_error = nil
