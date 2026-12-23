@@ -197,5 +197,6 @@
 	"sblt_cus_save_manager_refresh" : "Refresh save file and backup lists",
 	"sblt_cus_save_manager_refresh_help" : "Scan the native save slots again and reload the list of local backups.",
 	"sblt_cus_fresh_save_confirm_title" : "Start with fresh progress?",
-	"sblt_cus_fresh_save_confirm_text" : "The current progress save will be replaced with a new clean save. Your local backup files will not be changed." 
+	"sblt_cus_fresh_save_confirm_text" : "The current progress save will be replaced with a new clean save. Your local backup files will not be changed." ,
+	"sblt_cus_incompatible_item" : "Incompatible item - cannot equip or modify"
 }
