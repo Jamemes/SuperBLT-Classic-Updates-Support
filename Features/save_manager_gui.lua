@@ -308,8 +308,8 @@ function SaveManagerGui:refresh()
 	-- Progress slots
 	local slots_panel = self:_add_section(self._root, loc("sblt_cus_save_manager_slots_header"), margin, content_y, left_w, content_h)
 	local slot_summary = loc("sblt_cus_save_manager_slot_summary", {
-		ACTIVE = tostring(active_slot),
-		TARGET = tostring(target_slot)
+		ACTIVE = tostring(active_slot or "-"),
+		TARGET = tostring(target_slot or "-")
 	})
 	self:_add_text(slots_panel, "slot_summary", slot_summary, 10, 31, left_w - 20, 22, tweak_data.menu.pd2_small_font_size, UI.muted)
 
@@ -380,7 +380,7 @@ function SaveManagerGui:refresh()
 			local source_slot = import_slots[index]
 			local source_label = external_slot_names[source_slot] or loc("sblt_cus_save_manager_external")
 			local title = string.format("save%03d.sav  -  %s", source_slot, source_label)
-			local subtitle = loc("sblt_cus_save_manager_import_help", {SLOT = tostring(target_slot)})
+			local subtitle = loc("sblt_cus_save_manager_import_help", {SLOT = tostring(target_slot or "-")})
 			self:_add_row(imports_panel, title, subtitle, 8, import_row_y + (index - first) * 31, right_w - 16, 29, "import", source_slot, UI.blue)
 		end
 	end
