@@ -172,7 +172,7 @@
 	"sblt_cus_save_manager_refresh_help": "Повторно просканировать нативные слоты сохранений и список локальных бэкапов.",
 	"sblt_cus_fresh_save_confirm_title": "Начать с чистого прогресса?",
 	"sblt_cus_fresh_save_confirm_text": "Текущее сохранение прогресса будет заменено новым чистым сохранением. Локальные резервные копии не будут затронуты.",
-	"sblt_cus_incompatible_item": "Несовместимый предмет - нельзя экипировать или модифицировать",
+	"sblt_cus_incompatible_item": "Несовместимо с данной версией игры",
 	"sblt_cus_incompatible_suffix": "(Несовместимо)",
 	"sblt_cus_incompatible_reason_invalid_weapon_data": "Данные оружия в сохранении неполные или повреждены.",
 	"sblt_cus_incompatible_reason_missing_weapon": "Оружие $ITEM; отсутствует в текущей версии игры.",
