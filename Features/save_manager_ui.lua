@@ -386,7 +386,6 @@ function SavefileManager:_save_manager_import(source_slot, target_slot)
 					Global.save_slots = type(Global.save_slots) == "table" and Global.save_slots or {current_slot = 1}
 					Global.save_slots.current_slot = target_slot
 					Global.savefile_manager = Global.savefile_manager or {}
-					Global.savefile_manager.progress_loaded = true
 					self._save_manager_target_slot = target_slot
 					self:_load(source_slot, function()
 						self._save_manager_error_status = nil
@@ -560,6 +559,9 @@ function SavefileManager:_save_manager_start_fresh(target_slot)
 					self._save_manager_target_slot = target_slot
 					self._save_manager_error_status = nil
 					self._save_manager_retry_slot = nil
+					if self._save_manager_startup_overlay and self:_save_manager_finish_startup() then
+						return
+					end
 					self:show_save_manager({target_slot = target_slot, refresh = true})
 				end
 			},
