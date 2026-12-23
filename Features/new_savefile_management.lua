@@ -83,165 +83,284 @@ end
 
 function SavefileManager:ported_data_fix()
 	local save_slot = Global.save_slots.current_slot
-	if not Global.save_slots[save_slot] then
+	local data = Global.save_slots[save_slot]
+	if type(data) ~= "table" then
 		return
 	end
 
-	if Global.save_slots[save_slot].SkillTreeManager.VERSION ~= managers.skilltree.VERSION then
-		Global.save_slots[save_slot]["SkillTreeManager" .. Global.save_slots[save_slot].SkillTreeManager.VERSION] = Global.save_slots[save_slot].SkillTreeManager
-		if Global.save_slots[save_slot]["SkillTreeManager" .. managers.skilltree.VERSION] then
-			Global.save_slots[save_slot].SkillTreeManager = Global.save_slots[save_slot]["SkillTreeManager" .. managers.skilltree.VERSION]
-		else
-			managers.skilltree:save(Global.save_slots[save_slot])
-			managers.menu:show_skilltree_reseted()
-			Global.save_slots[save_slot].PlayerManager.kit.equipment_slots = {}
+	local skill_data = data.SkillTreeManager
+	if type(skill_data) == "table" and skill_data.VERSION and managers.skilltree and skill_data.VERSION ~= managers.skilltree.VERSION then
+		data["SkillTreeManager" .. tostring(skill_data.VERSION)] = skill_data
+		if data["SkillTreeManager" .. tostring(managers.skilltree.VERSION)] then
+			data.SkillTreeManager = data["SkillTreeManager" .. tostring(managers.skilltree.VERSION)]
+		elseif data.PlayerManager and data.PlayerManager.kit then
+			managers.skilltree:save(data)
+			if managers.menu and managers.menu.show_skilltree_reseted then
+				managers.menu:show_skilltree_reseted()
+			end
+			data.PlayerManager.kit.equipment_slots = {}
 		end
 	end
-	
-	Global.save_slots[save_slot].stashed_items = Global.save_slots[save_slot].stashed_items or {}
 
-	local default = managers.blackmarket:get_default_mask_blueprint()
-	local blueprint_items = {
+	local blackmarket = data.blackmarket
+	if type(blackmarket) ~= "table" then
+		data.inventory_version = SBLT_CUS:game_version()
+		data.job_preserved = nil
+		return
+	end
+
+	blackmarket.crafted_items = type(blackmarket.crafted_items) == "table" and blackmarket.crafted_items or {}
+	local crafted_items = blackmarket.crafted_items
+	crafted_items.masks = type(crafted_items.masks) == "table" and crafted_items.masks or {}
+	crafted_items.primaries = type(crafted_items.primaries) == "table" and crafted_items.primaries or {}
+	crafted_items.secondaries = type(crafted_items.secondaries) == "table" and crafted_items.secondaries or {}
+	data.stashed_items = type(data.stashed_items) == "table" and data.stashed_items or {}
+
+	local default_mask_blueprint = managers.blackmarket:get_default_mask_blueprint()
+	local blueprint_categories = {
 		color = "colors",
 		color_a = "colors",
 		color_b = "colors",
 		color_c = "colors",
 		material = "materials",
-		pattern = "textures",
+		pattern = "textures"
 	}
-	
-	local returned_items = ""
-	local used_slots = {}
-	for id, item in pairs(Global.save_slots[save_slot].stashed_items) do
-		local return_from_stash_allowed = true
 
-		if item.mask_id then
-			if tweak_data.blackmarket.masks[item.mask_id] then
-				for type_id, blueprints_tweak in pairs(blueprint_items) do
-					if not default[type_id] and item.blueprint[type_id] then
-						return_from_stash_allowed = false
-					end
-					
-					if (default[type_id] and not item.blueprint[type_id]) or (item.blueprint[type_id] and default[type_id] and not tweak_data.blackmarket[blueprints_tweak][item.blueprint[type_id].id]) then
-						return_from_stash_allowed = false
-					end
+	local function weapon_is_compatible(item)
+		if type(item) ~= "table" or type(item.weapon_id) ~= "string" or type(item.factory_id) ~= "string" then
+			return false
+		end
+		local weapon_tweak = tweak_data.weapon[item.weapon_id]
+		local factory_tweak = tweak_data.weapon.factory[item.factory_id]
+		if not weapon_tweak or not factory_tweak then
+			return false
+		end
+		if managers.weapon_factory:get_factory_id_by_weapon_id(item.weapon_id) ~= item.factory_id then
+			return false
+		end
+		if item.cosmetics and (not item.cosmetics.id or not tweak_data.blackmarket.weapon_skins[item.cosmetics.id]) then
+			return false
+		end
+		local allowed_parts = {}
+		for _, part_id in ipairs(factory_tweak.uses_parts or {}) do
+			allowed_parts[part_id] = true
+		end
+		for _, part_id in pairs(type(item.blueprint) == "table" and item.blueprint or {}) do
+			if not tweak_data.weapon.factory.parts[part_id] or not allowed_parts[part_id] then
+				return false
+			end
+		end
+		local global_values = item.global_values or {}
+		for part_id, global_value in pairs(global_values) do
+			if not tweak_data.lootdrop.global_values[global_value or "normal"] then
+				return false
+			end
+		end
+		return true
+	end
+
+	local function mask_is_compatible(item)
+		if type(item) ~= "table" or type(item.mask_id) ~= "string" then
+			return false
+		end
+		local mask_tweak = tweak_data.blackmarket.masks[item.mask_id]
+		if not mask_tweak then
+			return false
+		end
+		local blueprint = type(item.blueprint) == "table" and item.blueprint or {}
+		for type_id, category in pairs(blueprint_categories) do
+			local default_part = default_mask_blueprint[type_id]
+			local saved_part = blueprint[type_id]
+			if not default_part and saved_part then
+				return false
+			end
+			if default_part and not saved_part then
+				return false
+			end
+			if saved_part then
+				local part_id = type(saved_part) == "table" and saved_part.id or saved_part
+				if not part_id or not tweak_data.blackmarket[category] or not tweak_data.blackmarket[category][part_id] then
+					return false
 				end
 			end
-		else
-			if not tweak_data.weapon[item.weapon_id] then
-				return_from_stash_allowed = false
-			else
-				for _, part_id in pairs(item.blueprint) do
-					if not tweak_data.weapon.factory.parts[part_id] then
-						return_from_stash_allowed = false
+		end
+		return true
+	end
+
+	local function item_is_compatible(category, item)
+		if category == "masks" then
+			return mask_is_compatible(item)
+		end
+		return weapon_is_compatible(item)
+	end
+
+	local function get_default_weapon(category)
+		local preferred = category == "primaries" and "amcar" or "glock_17"
+		if not tweak_data.weapon[preferred] then
+			for weapon_id, weapon_tweak in pairs(tweak_data.weapon) do
+				local selection_index = weapon_tweak.use_data and weapon_tweak.use_data.selection_index
+				if selection_index == (category == "primaries" and 2 or 1) then
+					local factory_id = managers.weapon_factory:get_factory_id_by_weapon_id(weapon_id)
+					if factory_id and tweak_data.weapon.factory[factory_id] then
+						preferred = weapon_id
 						break
 					end
 				end
 			end
 		end
+		local factory_id = managers.weapon_factory:get_factory_id_by_weapon_id(preferred)
+		if not factory_id or not tweak_data.weapon.factory[factory_id] then
+			return nil
+		end
+		return {
+			weapon_id = preferred,
+			factory_id = factory_id,
+			blueprint = deep_clone(managers.weapon_factory:get_default_blueprint_by_factory_id(factory_id) or {}),
+			global_values = {},
+			equipped = false
+		}
+	end
 
-		if return_from_stash_allowed then
-			local item_name = (item.mask_id and tweak_data.blackmarket.masks[item.mask_id] and managers.localization:text(tweak_data.blackmarket.masks[item.mask_id].name_id)) or (item.weapon_id and tweak_data.weapon[item.weapon_id] and managers.localization:text(tweak_data.weapon[item.weapon_id].name_id))
-
-			local used_slot_item = Global.save_slots[save_slot].blackmarket.crafted_items[item.category][item.slot]
-			if used_slot_item then
-				used_slot_item.category = item.category
-				table.insert(used_slots, used_slot_item)
+	local function get_default_mask()
+		local mask_id = managers.blackmarket._defaults and managers.blackmarket._defaults.mask
+		if not mask_id or not tweak_data.blackmarket.masks[mask_id] then
+			for id in pairs(tweak_data.blackmarket.masks) do
+				mask_id = id
+				break
 			end
-			Global.save_slots[save_slot].blackmarket.crafted_items[item.category][item.slot] = item
-			
-			returned_items = returned_items .. string.format("[Slot %s] %s (%s)", item.slot, item_name, item.category:capitalize()) .. "\n"
-			Global.save_slots[save_slot].stashed_items[id] = nil
+		end
+		local mask_tweak = mask_id and tweak_data.blackmarket.masks[mask_id]
+		if not mask_tweak then
+			return nil
+		end
+		return {
+			mask_id = mask_id,
+			global_value = "normal",
+			blueprint = deep_clone(mask_tweak.default_blueprint or default_mask_blueprint),
+			equipped = false
+		}
+	end
+
+	local function make_incompatible_item(category, slot, item)
+		local original = type(item.sblt_cus_incompatible_data) == "table" and deep_clone(item.sblt_cus_incompatible_data) or deep_clone(item)
+		local proxy
+		if category == "masks" then
+			proxy = get_default_mask()
+		else
+			proxy = get_default_weapon(category)
+		end
+		if not proxy then
+			return nil
+		end
+		proxy.category = category
+		proxy.slot = slot
+		proxy.equipped = false
+		proxy.sblt_cus_incompatible = true
+		proxy.sblt_cus_incompatible_data = original
+		return proxy
+	end
+
+	local function next_free_slot(category, start_slot)
+		local items = crafted_items[category]
+		local slot = math.max(tonumber(start_slot) or 1, 1)
+		while items[slot] do
+			slot = slot + 1
+		end
+		return slot
+	end
+
+	local function place_inert(category, slot, item)
+		slot = tonumber(slot) or next_free_slot(category, 1)
+		-- Mask slot 1 is the mandatory default mask and cannot be removed.
+		if category == "masks" and slot == 1 then
+			slot = next_free_slot(category, 2)
+		elseif crafted_items[category][slot] then
+			slot = next_free_slot(category, slot + 1)
+		end
+		local inert = make_incompatible_item(category, slot, item)
+		if not inert then
+			return false
+		end
+		crafted_items[category][slot] = inert
+		return true
+	end
+
+	-- First recover older items that previous versions moved to stashed_items.
+	-- Compatible items return to their recorded slot; incompatible ones become
+	-- inert placeholders and keep their original slot occupied.
+	for stash_id, item in pairs(data.stashed_items) do
+		if type(item) == "table" and (item.mask_id or item.weapon_id) then
+			local category = item.category
+			if category == "masks" or category == "primaries" or category == "secondaries" then
+				local original = type(item.sblt_cus_incompatible_data) == "table" and item.sblt_cus_incompatible_data or item
+				local slot = tonumber(item.slot)
+				if item_is_compatible(category, original) and slot and not crafted_items[category][slot] then
+					local restored = deep_clone(original)
+					restored.equipped = restored.equipped == true
+					crafted_items[category][slot] = restored
+					data.stashed_items[stash_id] = nil
+				elseif not item_is_compatible(category, original) and place_inert(category, slot, item) then
+					data.stashed_items[stash_id] = nil
+				end
+			end
 		end
 	end
 
-	if table.size(used_slots) > 0 then
-		for _, moved_item in pairs(used_slots) do
-			table.insert(Global.save_slots[save_slot].blackmarket.crafted_items[moved_item.category], moved_item)
-		end
-	end
-
-	if returned_items ~= "" then
-		message_dialog(managers.localization:text("sblt_cus_returned_title"), managers.localization:text("sblt_cus_returned_text") .. "\n\n" .. returned_items)
-	end
-
-	local stashed_items = ""
-	local function add_to_stash(category, id, item)
-		if not self["stashed_equipped_" .. category] then
-			self["stashed_equipped_" .. category] = item.equipped
-		end
-		
-		item.category = category
-		item.slot = id
-		item.equipped = false
-		table.insert(Global.save_slots[save_slot].stashed_items, item)
-		Global.save_slots[save_slot].blackmarket.crafted_items[category][id] = nil
-		stashed_items = stashed_items .. string.format("[Slot %s] %s (%s)", id, item.mask_id or item.weapon_id, category:capitalize()) .. "\n"
-	end
-
-	for category, data in pairs(Global.save_slots[save_slot].blackmarket.crafted_items) do
-		for id, item in pairs(Global.save_slots[save_slot].blackmarket.crafted_items[category]) do
-			if item.mask_id then
-				if not tweak_data.blackmarket.masks[item.mask_id] then
-					add_to_stash("masks", id, item)
+	-- Keep every crafted slot occupied. Invalid items are represented by a
+	-- harmless, valid proxy while their complete original data is preserved.
+	for _, category in ipairs({"masks", "primaries", "secondaries"}) do
+		for slot, item in pairs(crafted_items[category]) do
+			if type(item) == "table" then
+				local original = type(item.sblt_cus_incompatible_data) == "table" and item.sblt_cus_incompatible_data or item
+				if item_is_compatible(category, original) then
+					if item.sblt_cus_incompatible then
+						local restored = deep_clone(original)
+						restored.sblt_cus_incompatible = nil
+						restored.sblt_cus_incompatible_data = nil
+						crafted_items[category][slot] = restored
+					end
+				elseif category == "masks" and tonumber(slot) == 1 then
+					-- Preserve an invalid first mask as a removable inert entry,
+					-- while keeping the mandatory default mask in slot 1.
+					local inert = make_incompatible_item(category, next_free_slot(category, 2), item)
+					local default_mask = get_default_mask()
+					if inert and default_mask then
+						crafted_items[category][next_free_slot(category, 2)] = inert
+						default_mask.equipped = true
+						crafted_items[category][1] = default_mask
+					end
 				else
-					if id == 1 then
-						Global.save_slots[save_slot].blackmarket.crafted_items[category][id].blueprint = default
-					else
-						for type_id, blueprints_tweak in pairs(blueprint_items) do
-							if not default[type_id] and item.blueprint[type_id] then
-								add_to_stash("masks", id, item)
-							elseif (default[type_id] and not item.blueprint[type_id]) or (item.blueprint[type_id] and default[type_id] and not tweak_data.blackmarket[blueprints_tweak][item.blueprint[type_id].id]) then
-								add_to_stash("masks", id, item)
-							end
-						end
+					local inert = make_incompatible_item(category, slot, item)
+					if inert then
+						crafted_items[category][slot] = inert
 					end
 				end
-			else
-				if not tweak_data.weapon[item.weapon_id] then
-					add_to_stash(category, id, item)
-				else
-					for _, part_id in pairs(Global.save_slots[save_slot].blackmarket.crafted_items[category][id].blueprint) do
-						if not tweak_data.weapon.factory.parts[part_id] then
-							add_to_stash(category, id, item)
-							break
-						end
-					end
-				end
-			end
-		end
-
-		if self["stashed_equipped_" .. category] then
-			if category == "masks" then
-				Global.save_slots[save_slot].blackmarket.crafted_items[category][1].equipped = true
-			else
-				local weapon_id = category == "primaries" and "amcar" or "glock_17"
-				local factory_id = managers.weapon_factory:get_factory_id_by_weapon_id(weapon_id)
-				local blueprint = deep_clone(managers.weapon_factory:get_default_blueprint_by_factory_id(factory_id))
-				
-				table.insert(Global.save_slots[save_slot].blackmarket.crafted_items[category], {
-					weapon_id = weapon_id,
-					factory_id = factory_id,
-					blueprint = blueprint,
-					equipped = true
-				})
 			end
 		end
 	end
 
-	if stashed_items ~= "" then
-		message_dialog(managers.localization:text("sblt_cus_stashed_title"), managers.localization:text("sblt_cus_stashed_text") .. "\n\n" .. stashed_items)
-	end
-
-	for _, deployable in pairs(Global.save_slots[save_slot].PlayerManager.kit.equipment_slots) do
-		if not tweak_data.equipments[deployable] then
-			table.delete(Global.save_slots[save_slot].PlayerManager.kit.equipment_slots, deployable)
+	-- Do not leave incompatible entries equipped or assigned as deployables.
+	for _, category in ipairs({"masks", "primaries", "secondaries"}) do
+		for _, item in pairs(crafted_items[category]) do
+			if type(item) == "table" and item.sblt_cus_incompatible then
+				item.equipped = false
+			end
 		end
 	end
 
-	Global.save_slots[save_slot].blackmarket.new_item_type_unlocked = {}
-	Global.save_slots[save_slot].inventory_version = SBLT_CUS:game_version()
-	Global.save_slots[save_slot].job_preserved = nil
+	local equipment_slots = data.PlayerManager and data.PlayerManager.kit and data.PlayerManager.kit.equipment_slots
+	if type(equipment_slots) == "table" then
+		for index = #equipment_slots, 1, -1 do
+			local deployable = equipment_slots[index]
+			if not tweak_data.equipments[deployable] then
+				table.remove(equipment_slots, index)
+			end
+		end
+	end
+
+	blackmarket.new_item_type_unlocked = {}
+	data.inventory_version = SBLT_CUS:game_version()
+	data.job_preserved = nil
 end
 
 function SavefileManager:perform_load(cache, progress_port, allow_version_mismatch)
