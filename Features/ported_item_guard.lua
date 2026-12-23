@@ -277,6 +277,9 @@ local function patch_inventory_rows(gui, category, rows)
 						row.bg_texture = nil
 					end
 					row.bitmap_texture = icon_path
+					-- Keep the weapon's own icon, but visibly mark it as incompatible.
+					-- BlackMarketGui applies bitmap_color to the item thumbnail.
+					row.bitmap_color = Color(0.45, 0.45, 0.45)
 				end
 				if type(gui.get_lock_icon) == "function" then
 					local ok, lock = pcall(gui.get_lock_icon, gui, row, "guis/textures/pd2/lock_incompatible")
@@ -383,7 +386,27 @@ if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_rows_installe
 	local original_sell_item_callback = Hooks:GetFunction(BlackMarketGui, "sell_item_callback")
 	if type(original_sell_item_callback) == "function" and not BlackMarketGui._sblt_cus_restore_callback_installed then
 		Hooks:OverrideFunction(BlackMarketGui, "sell_item_callback", function(self, data)
-			if data and data.sblt_cus_restore_available and restore_incompatible_weapon(self, data) then
+			if data and data.sblt_cus_restore_available then
+				local category = data.category
+				local slot = data.slot
+				managers.system_menu:show({
+					title = managers.localization:text("sblt_cus_restore_weapon_confirm_title"),
+					text = managers.localization:text("sblt_cus_restore_weapon_confirm_text"),
+					button_list = {
+						{
+							text = managers.localization:text("dialog_yes"),
+						callback_func = function()
+							if restore_incompatible_weapon(self, {category = category, slot = slot}) then
+								managers.menu_component:post_event("menu_enter")
+							end
+						end
+					},
+						{
+							text = managers.localization:text("dialog_no"),
+						cancel_button = true
+					}
+					}
+				})
 				return
 			end
 			return original_sell_item_callback(self, data)
