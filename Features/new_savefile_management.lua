@@ -405,24 +405,52 @@ function SavefileManager:preserved_job_dialog(data)
 	})
 end
 
-local function has_current_save_progress()
-	-- This flag is set only after perform_load has completed successfully.
-	return Global and Global.savefile_manager and Global.savefile_manager.progress_loaded == true or false
-end
-
-function SavefileManager:_handle_save_read_error(status)
+function SavefileManager:_handle_save_read_error(status, selected_slot)
 	if BLT and BLT.Log then
 		BLT:Log(LogLevel.ERROR, "[SBLT CUS] Save read failed: " .. tostring(status))
 	end
 
-	-- Do not interrupt users whose progress has already loaded successfully.
-	-- Show one informational warning only when no progress was loaded.
-	if not has_current_save_progress() then
-		message_dialog(
-			managers.localization:text("sblt_cus_save_read_warning_title"),
-			managers.localization:text("sblt_cus_save_read_warning_text")
-		)
-	end
+	local error_text = string.format(managers.localization:text("sblt_cus_save_not_loaded"), tostring(status))
+	local help_text = managers.localization:text("sblt_cus_save_read_error_help")
+
+	managers.system_menu:show({
+		title = managers.localization:text("sblt_cus_save_read_warning_title"),
+		text = error_text .. "\n\n" .. help_text,
+		focus_button = 1,
+		button_list = {
+			{
+				text = managers.localization:text("sblt_cus_try_again"),
+				callback_func = function()
+					self:_load(selected_slot)
+				end
+			},
+			-- Non-actionable spacer: it creates a gap and cannot close the dialog.
+			{text = " ", no_close = true},
+			{
+				text = managers.localization:text("sblt_cus_quit_game"),
+				callback_func = function()
+					if setup and type(setup.quit) == "function" then
+						setup:quit()
+					elseif MenuCallbackHandler and MenuCallbackHandler._dialog_quit_yes then
+						MenuCallbackHandler:_dialog_quit_yes()
+					end
+				end
+			},
+			{
+				text = managers.localization:text("sblt_cus_continue_backup"),
+				callback_func = function()
+					if managers and managers.savefile and type(managers.savefile.show_local_periodic_backup_menu) == "function" then
+						managers.savefile:show_local_periodic_backup_menu()
+					else
+						message_dialog(
+							managers.localization:text("sblt_cus_save_read_warning_title"),
+							managers.localization:text("sblt_cus_backup_empty")
+						)
+					end
+				end
+			}
+		}
+	})
 end
 
 local function get_save_load_status(save_data)
@@ -449,7 +477,7 @@ function SavefileManager:_load(selected_slot)
 		SaveGameManager:load(task_data, function(_, result_data)
 			local slot_data = type_name(result_data) == "table" and result_data[selected_slot or self.PROGRESS_SLOT]
 			if not slot_data then
-				self:_handle_save_read_error("NO_RESULT")
+				self:_handle_save_read_error("NO_RESULT", selected_slot)
 				return
 			end
 
@@ -463,7 +491,7 @@ function SavefileManager:_load(selected_slot)
 					end
 				)
 			elseif slot_data.status ~= "OK" then
-				self:_handle_save_read_error(slot_data.status)
+				self:_handle_save_read_error(slot_data.status, selected_slot)
 			else
 				self:perform_load(slot_data.data, selected_slot)
 			end
@@ -480,7 +508,7 @@ function SavefileManager:_load(selected_slot)
 				-- A missing file is handled by the existing progress-port flow.
 				self:perform_load(save_data and save_data:information(), selected_slot)
 			elseif status ~= "OK" then
-				self:_handle_save_read_error(status)
+				self:_handle_save_read_error(status, selected_slot)
 			else
 				self:perform_load(save_data:information(), selected_slot)
 			end

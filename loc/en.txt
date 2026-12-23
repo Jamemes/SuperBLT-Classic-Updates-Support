@@ -141,5 +141,8 @@
 	"sblt_cus_backup_restore_confirm" : "Restore this backup? Current progress will be replaced after the restore is confirmed.",
 	"sblt_cus_forbid_in_lobby" : "Local save backups can only be restored while outside a multiplayer lobby.",
 	"sblt_cus_save_read_warning_title" : "Save Read Error",
-	"sblt_cus_save_read_warning_text" : "PAYDAY 2 may have failed to read the save file, so no game progress was loaded. Restart the game. If the issue happens again, open Local Save Backups in the Options menu and restore a backup."
+	"sblt_cus_save_read_warning_text" : "PAYDAY 2 may have failed to read the save file, so no game progress was loaded.",
+	"sblt_cus_save_read_error_help" : "Try Again: retry reading the current save file. If it fails again, use Quit or Continue.\nQuit: close the game without continuing with missing progress.\nContinue: open Local Save Backups and choose a backup manually. Use this if retrying does not work.",
+	"sblt_cus_quit_game" : "Quit game",
+	"sblt_cus_continue_backup" : "Continue (load backup manually)"
 }
