@@ -326,6 +326,31 @@ if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_crafted_slo
 	end
 
 	BlackMarketManager._sblt_cus_crafted_slot_sanitizer_installed = true
+
+	-- BlackMarketGui is loaded after the save managers on some Update 2 builds.
+	-- In that case the PreHook above is installed too late for the already-loaded
+	-- save, so sanitize the live manager immediately as well.
+	local live_blackmarket = managers and managers.blackmarket
+	local live_global = live_blackmarket and live_blackmarket._global
+	if type(live_global) == "table" then
+		if type(live_global.crafted_items) ~= "table" then
+			live_global.crafted_items = {}
+		end
+		sanitize_crafted_category(live_global.crafted_items, "primaries")
+		sanitize_crafted_category(live_global.crafted_items, "secondaries")
+		sanitize_crafted_category(live_global.crafted_items, "masks")
+		if type(live_global.weapons) ~= "table" then
+			live_global.weapons = {}
+		end
+		sanitize_weapon_registry(live_global.weapons)
+
+		for _, category in ipairs({"primaries", "secondaries", "masks"}) do
+			local ok, err = pcall(verify_inert_category, live_blackmarket, category)
+			if not ok then
+				Application:error("[SBLT-CUS] Could not verify live sanitized category", category, err)
+			end
+		end
+	end
 end
 
 -- Defensive accessor guard for any malformed slot introduced after load.
@@ -341,6 +366,57 @@ if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_crafted_acc
 		end)
 	end
 	BlackMarketManager._sblt_cus_crafted_accessor_guard_installed = true
+end
+
+-- Some Update 2 branches read crafted_items directly instead of using
+-- get_crafted_category_slot. Guard the name helpers at their public boundary.
+if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_crafted_name_guard_installed then
+	local guarded_name_methods = {
+		"get_weapon_name_by_category_slot",
+		"get_mask_name_by_category_slot",
+		"get_crafted_custom_name"
+	}
+	for _, method in ipairs(guarded_name_methods) do
+		local original = Hooks:GetFunction(BlackMarketManager, method)
+		if type(original) == "function" then
+			Hooks:OverrideFunction(BlackMarketManager, method, function(self, category, slot, ...)
+				local crafted_items = self._global and self._global.crafted_items
+				local category_items = type(crafted_items) == "table" and crafted_items[category]
+				local item = type(category_items) == "table" and category_items[slot]
+				if item ~= nil and type(item) ~= "table" then
+					return ""
+				end
+				return original(self, category, slot, ...)
+			end)
+		end
+	end
+	BlackMarketManager._sblt_cus_crafted_name_guard_installed = true
+end
+
+-- Always normalize the weapon index before the inventory asks for a category.
+if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_weapon_category_guard_installed then
+	local original_get_weapon_category = Hooks:GetFunction(BlackMarketManager, "get_weapon_category")
+	if type(original_get_weapon_category) == "function" then
+		Hooks:OverrideFunction(BlackMarketManager, "get_weapon_category", function(self, category, ...)
+			if type(self._global) ~= "table" then
+				self._global = {}
+			end
+			if type(self._global.weapons) ~= "table" then
+				self._global.weapons = {}
+			end
+			if type(sanitize_weapon_registry) == "function" then
+				sanitize_weapon_registry(self._global.weapons)
+			else
+				for weapon_id, weapon_data in pairs(self._global.weapons) do
+					if type(weapon_data) ~= "table" then
+						self._global.weapons[weapon_id] = nil
+					end
+				end
+			end
+			return original_get_weapon_category(self, category, ...)
+		end)
+	end
+	BlackMarketManager._sblt_cus_weapon_category_guard_installed = true
 end
 
 local function get_compatible_weapon_icon_path(weapon_id, cosmetics)
