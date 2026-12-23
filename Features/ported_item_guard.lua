@@ -36,7 +36,12 @@ local function verify_inert_category(self, category)
 		if is_inert(item) then
 			item.equipped = false
 		elseif type(item) == "table" and item.equipped then
-			if not is_weapon or self:weapon_unlocked_by_crafted(category, slot) then
+			local usable = true
+			if is_weapon then
+				local ok, unlocked = pcall(self.weapon_unlocked_by_crafted, self, category, slot)
+				usable = ok and unlocked == true
+			end
+			if usable then
 				selected_slot = slot
 				break
 			end
