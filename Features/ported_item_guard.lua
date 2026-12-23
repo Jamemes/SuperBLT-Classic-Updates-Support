@@ -454,7 +454,7 @@ if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_description_i
 				reason = managers.localization:text("sblt_cus_incompatible_reason_unknown")
 			end
 			local current_text = description:text() or ""
-			local separator = current_text ~= "" and "\\n\\n" or ""
+			local separator = current_text ~= "" and "\n\n" or ""
 			self:set_info_text(4, current_text .. separator .. reason)
 			local _, _, _, description_height = description:text_rect()
 			description:set_h(description_height)
