@@ -211,7 +211,7 @@ local function patch_inventory_rows(gui, category, rows)
 
 					local icon_path
 					if type(original.weapon_id) == "string" and tweak_data.weapon[original.weapon_id] then
-						local cosmetics = original.cosmetics
+						local cosmetics = type(original.cosmetics) == "table" and original.cosmetics or nil
 						local skin = cosmetics and cosmetics.id and tweak_data.blackmarket.weapon_skins[cosmetics.id]
 						if not skin or skin.weapon_id ~= original.weapon_id then
 							cosmetics = nil
