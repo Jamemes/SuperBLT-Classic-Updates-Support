@@ -269,6 +269,9 @@ function SavefileManager:_save_manager_open_startup_overlay()
 					and active_node:parameters().name == SAVE_MANAGER_NODE
 				local component = get_component(component_manager)
 				if node_is_open and component then
+					if type(component.refresh) == "function" then
+						pcall(component.refresh, component)
+					end
 					self._save_manager_startup_opening = nil
 					log_manager("startup save manager node opened before leaving menu_titlescreen")
 					return
