@@ -29,41 +29,21 @@ local function log_manager(message, is_error)
 	end
 end
 
-local function refresh_active_menu()
-	if not managers or not managers.menu then
-		return
+local function refresh_manager_component()
+	local component_manager = managers and managers.menu_component
+	if not component_manager then return false end
+	local getter = component_manager.open_sblt_cus_save_manager_gui
+	if type(getter) ~= "function" then return false end
+	local ok, component = pcall(getter, component_manager)
+	if ok and component and type(component.refresh) == "function" then
+		pcall(component.refresh, component)
+		return true
 	end
-	local active = managers.menu:active_menu()
-	if active and active.logic and type(active.logic.refresh_node) == "function" then
-		pcall(active.logic.refresh_node, active.logic)
-	end
+	return false
 end
 
-local function menu_item(node, name, text, help, callback_name, enabled)
-	local params = {
-		name = name,
-		text_id = text or "",
-		help_id = help or "",
-		callback = callback_name,
-		localize = false,
-		localize_help = false
-	}
-	local item = node:create_item({type = "CoreMenuItem.Item"}, params)
-	node:add_item(item)
-	if enabled == false then
-		item:set_enabled(false)
-	end
-	return item
-end
-
-local function menu_divider(node, name, text)
-	local item = node:create_item({type = "MenuItemDivider"}, {
-		name = name,
-		text_id = text or "",
-		localize = false
-	})
-	node:add_item(item)
-	return item
+function SavefileManager:_save_manager_refresh()
+	refresh_manager_component()
 end
 
 local function slot_has_data(data)
@@ -223,7 +203,14 @@ function SavefileManager:show_save_manager(options)
 		if not managers or not managers.menu or type(managers.menu.open_node) ~= "function" then
 			error("MenuManager:open_node is unavailable")
 		end
-		managers.menu:open_node(SAVE_MANAGER_NODE)
+		local active = managers.menu:active_menu()
+		local active_node = active and active.logic and active.logic:selected_node()
+		local is_open = active_node and active_node:parameters() and active_node:parameters().name == SAVE_MANAGER_NODE
+		if is_open then
+			refresh_manager_component()
+		else
+			managers.menu:open_node(SAVE_MANAGER_NODE)
+		end
 	end)
 	if not ok then
 		log_manager("could not open native manager menu: " .. tostring(error_text), true)
@@ -389,205 +376,6 @@ function SavefileManager:_save_manager_start_fresh(target_slot)
 	})
 end
 
-function SavefileManager:_save_manager_render_node(node)
-	local slots = Global.save_slots
-	if type(slots) ~= "table" then
-		slots = {current_slot = 1}
-		Global.save_slots = slots
-	end
-	Global.savefile_manager = Global.savefile_manager or {}
-
-	local current_slot = tonumber(slots.current_slot) or 1
-	local target_slot = tonumber(self._save_manager_target_slot) or current_slot
-	if target_slot < 1 or target_slot > (self.max_slots or 10) then
-		target_slot = current_slot
-	end
-	self._save_manager_target_slot = target_slot
-
-	node:clean_items()
-
-	if self._save_manager_error_status then
-		menu_divider(node, "sblt_save_manager_error_header", loc("sblt_cus_save_manager_error_header"))
-		local error_status = tostring(self._save_manager_error_status)
-		local help = loc("sblt_cus_save_manager_error_hint")
-		if error_status == "FILE_NOT_FOUND" then
-			help = loc("sblt_cus_save_manager_error_missing")
-		elseif error_status == "NO_RESULT" then
-			help = loc("sblt_cus_save_manager_error_no_result")
-		elseif error_status:find("CORRUPT", 1, true) then
-			help = loc("sblt_cus_save_manager_error_corrupt")
-		elseif error_status:find("CLOUD", 1, true) then
-			help = loc("sblt_cus_save_manager_error_cloud")
-		elseif error_status == "UNKNOWN_ERROR" then
-			help = loc("sblt_cus_save_manager_error_unknown")
-		end
-		if self._save_manager_error_detail then
-			help = help .. " " .. tostring(self._save_manager_error_detail)
-		end
-		menu_item(
-			node,
-			"sblt_save_manager_error_status",
-			loc("sblt_cus_save_manager_error_status", {STATUS = tostring(self._save_manager_error_status)}),
-			help,
-			nil,
-			false
-		)
-		if self._save_manager_retry_slot ~= nil then
-			menu_item(
-				node,
-				"sblt_save_manager_retry",
-				loc("sblt_cus_save_manager_retry"),
-				loc("sblt_cus_save_manager_retry_help"),
-				"sblt_cus_save_manager_retry"
-			)
-		end
-	end
-
-	menu_divider(node, "sblt_save_manager_slots_header", loc("sblt_cus_save_manager_slots_header"))
-	menu_item(
-		node,
-		"sblt_save_manager_slot_summary",
-		loc("sblt_cus_save_manager_slot_summary", {
-			ACTIVE = tostring(current_slot),
-			TARGET = tostring(target_slot)
-		}),
-		loc("sblt_cus_save_manager_slots_help"),
-		nil,
-		false
-	)
-
-	for index = 1, self.max_slots or 10 do
-		local slot = index
-		local data = slots[slot]
-		local used = slot_has_data(data)
-		local markers = ""
-		if slot == current_slot then
-			markers = markers .. " [ACTIVE]"
-		end
-		if slot == target_slot then
-			markers = markers .. " [TARGET]"
-		end
-		local state = used and self:current_slot(data, slot) or loc("sblt_cus_save_manager_empty")
-		local text = string.format("Slot %02d%s - %s", slot, markers, state)
-		menu_item(
-			node,
-			"sblt_save_manager_slot_" .. tostring(slot),
-			text,
-			used and loc("sblt_cus_save_manager_slot_filled_help") or loc("sblt_cus_save_manager_slot_empty_help"),
-			"sblt_cus_save_manager_select_slot"
-		)
-	end
-
-	menu_item(
-		node,
-		"sblt_save_manager_load_selected",
-		loc("sblt_cus_save_manager_load_selected"),
-		loc("sblt_cus_save_manager_load_selected_help"),
-		"sblt_cus_save_manager_load_selected"
-	)
-	menu_item(
-		node,
-		"sblt_save_manager_start_fresh",
-		loc("sblt_cus_save_manager_start_fresh"),
-		loc("sblt_cus_save_manager_start_fresh_help"),
-		"sblt_cus_save_manager_start_fresh"
-	)
-
-	menu_divider(node, "sblt_save_manager_import_header", loc("sblt_cus_save_manager_import_header"))
-	if self._save_manager_scan_loading then
-		menu_item(node, "sblt_save_manager_scanning", loc("sblt_cus_save_manager_scanning"), "", nil, false)
-	elseif self._save_manager_scan_error then
-		menu_item(
-			node,
-			"sblt_save_manager_scan_error",
-			loc("sblt_cus_save_manager_scan_error"),
-			tostring(self._save_manager_scan_error),
-			nil,
-			false
-		)
-	else
-		local source_slots = {}
-		for source_slot, source_data in pairs(self._save_manager_sources or {}) do
-			local number = tonumber(source_slot)
-			if number and number ~= self.PROGRESS_SLOT and external_slot_exists(source_data) then
-				table.insert(source_slots, number)
-			end
-		end
-		table.sort(source_slots, function(a, b) return a > b end)
-		if #source_slots == 0 then
-			menu_item(node, "sblt_save_manager_no_imports", loc("sblt_cus_save_manager_no_external"), "", nil, false)
-		else
-			for _, source_slot_value in ipairs(source_slots) do
-				local source_slot = source_slot_value
-				local label = external_slot_names[source_slot] or loc("sblt_cus_save_manager_external")
-				local text = string.format("save%03d.sav - %s", source_slot, label)
-				menu_item(
-					node,
-					"sblt_save_manager_import_" .. tostring(source_slot),
-					text,
-					loc("sblt_cus_save_manager_import_help", {SLOT = tostring(target_slot)}),
-					"sblt_cus_save_manager_import"
-				)
-			end
-		end
-	end
-
-	menu_divider(node, "sblt_save_manager_backups_header", loc("sblt_cus_save_manager_backups_header"))
-	local backups, backup_error = {}, nil
-	if type(self.get_local_periodic_backup_entries) == "function" then
-		backups, backup_error = self:get_local_periodic_backup_entries()
-	end
-	self._save_manager_backup_entries = type(backups) == "table" and backups or {}
-	if #self._save_manager_backup_entries == 0 then
-		menu_item(
-			node,
-			"sblt_save_manager_no_backups",
-			loc("sblt_cus_save_manager_no_backups"),
-			backup_error and tostring(backup_error) or loc("sblt_cus_save_manager_backups_help"),
-			nil,
-			false
-		)
-	else
-		for index, entry in ipairs(self._save_manager_backup_entries) do
-			local size = tonumber(entry.size) or 0
-			local size_text
-			if size >= 1048576 then
-				size_text = string.format("%.1f MB", size / 1048576)
-			else
-				size_text = string.format("%.0f KB", size / 1024)
-			end
-			local kind = loc("sblt_cus_backup_" .. tostring(entry.kind))
-			local text = string.format("%s - %s - %s", kind, tostring(entry.key), size_text)
-			menu_item(
-				node,
-				"sblt_save_manager_backup_" .. tostring(index),
-				text,
-				loc("sblt_cus_save_manager_backup_help"),
-				"sblt_cus_save_manager_restore_backup"
-			)
-		end
-	end
-
-	menu_divider(node, "sblt_save_manager_actions_header", loc("sblt_cus_save_manager_actions_header"))
-	menu_item(
-		node,
-		"sblt_save_manager_refresh",
-		loc("sblt_cus_save_manager_refresh"),
-		loc("sblt_cus_save_manager_refresh_help"),
-		"sblt_cus_save_manager_refresh"
-	)
-	local back_item = node:create_item(nil, {
-		visible_callback = "is_pc_controller",
-		name = "back",
-		back = true,
-		text_id = "menu_back",
-		last_item = true,
-		previous_node = true
-	})
-	node:add_item(back_item)
-	return node
-end
-
 function SavefileManager:_save_manager_retry()
 	local retry_slot = self._save_manager_retry_slot
 	self:_load(retry_slot, function()
@@ -601,112 +389,6 @@ function SavefileManager:_save_manager_retry()
 	end)
 end
 
-SBLTCUSSaveManagerInitiator = SBLTCUSSaveManagerInitiator or class()
 
-function SBLTCUSSaveManagerInitiator:modify_node(node)
-	return managers.savefile:_save_manager_render_node(node)
-end
-
-function SBLTCUSSaveManagerInitiator:refresh_node(node)
-	return self:modify_node(node)
-end
-
-function MenuCallbackHandler:sblt_cus_save_manager_select_slot(item)
-	local slot = tonumber(item:parameters().name:match("(%d+)$"))
-	if not slot then
-		return
-	end
-	managers.savefile._save_manager_target_slot = slot
-	refresh_active_menu()
-end
-
-function MenuCallbackHandler:sblt_cus_save_manager_load_selected()
-	local manager = managers.savefile
-	manager:_save_manager_load_selected_slot(manager._save_manager_target_slot or 1)
-end
-
-function MenuCallbackHandler:sblt_cus_save_manager_start_fresh()
-	local manager = managers.savefile
-	manager:_save_manager_start_fresh(manager._save_manager_target_slot or 1)
-end
-
-function MenuCallbackHandler:sblt_cus_save_manager_import(item)
-	local source_slot = tonumber(item:parameters().name:match("(%d+)$"))
-	local target_slot = managers.savefile._save_manager_target_slot or 1
-	if source_slot then
-		managers.savefile:_save_manager_import(source_slot, target_slot)
-	end
-end
-
-function MenuCallbackHandler:sblt_cus_save_manager_restore_backup(item)
-	local index = tonumber(item:parameters().name:match("(%d+)$"))
-	local manager = managers.savefile
-	local entry = index and manager._save_manager_backup_entries and manager._save_manager_backup_entries[index]
-	if entry then
-		manager:_save_manager_restore_backup(entry, manager._save_manager_target_slot or 1)
-	end
-end
-
-function MenuCallbackHandler:sblt_cus_save_manager_retry()
-	managers.savefile:_save_manager_retry()
-end
-
-function MenuCallbackHandler:sblt_cus_save_manager_refresh()
-	managers.savefile:show_save_manager({
-		target_slot = managers.savefile._save_manager_target_slot or 1,
-		refresh = true
-	})
-end
-
-function MenuCallbackHandler:sblt_cus_save_manager_back()
-	-- Intentionally empty; the menu system returns to Options through the back item.
-end
-
-Hooks:Add("MenuManagerSetupCustomMenus", "SBLT_CUS.SaveManager.Setup", function(menu_manager, nodes)
-	-- This hook runs once for menu_main and once for menu_pause. Build a
-	-- separate cloned node for each menu tree.
-	MenuHelper:NewMenu(SAVE_MANAGER_NODE)
-end)
-
-Hooks:Add("MenuManagerBuildCustomMenus", "SBLT_CUS.SaveManager.Build", function(menu_manager, nodes)
-	if not nodes or not nodes.options then
-		return
-	end
-	if not MenuHelper.menus or not MenuHelper.menus[SAVE_MANAGER_NODE] then
-		return
-	end
-
-	local menu = MenuHelper:BuildMenu(SAVE_MANAGER_NODE, {
-		back_callback = "sblt_cus_save_manager_back"
-	})
-	menu._parameters = menu._parameters or {}
-	local function update_save_manager_node(node)
-		return managers.savefile:_save_manager_render_node(node)
-	end
-	-- CoreMenuData:get_node() and CoreMenuLogic:_refresh_node() iterate these
-	-- parameters with ipairs(), so they must be arrays of callable functions.
-	menu._parameters.modifier = {update_save_manager_node}
-	menu._parameters.refresh = {update_save_manager_node}
-	nodes[SAVE_MANAGER_NODE] = menu
-
-	if not nodes.options:item(SAVE_MANAGER_NODE) then
-		MenuHelper:AddMenuItem(
-			nodes.options,
-			SAVE_MANAGER_NODE,
-			"sblt_cus_save_manager_menu",
-			"sblt_cus_save_manager_help"
-		)
-	end
-end)
-
-Hooks:Add("MenuManagerBuildCustomMenus", "SBLT_CUS.SaveManager.LegacyCallbacks", function()
-	MenuCallbackHandler.port_progress_call = function()
-		managers.savefile:show_save_manager()
-	end
-	MenuCallbackHandler.change_slot_call = function()
-		managers.savefile:show_save_manager()
-	end
-	MenuCallbackHandler.sblt_cus_save_backups_call = function()
-		managers.savefile:show_save_manager()
-	end
-end)
+-- Register the dedicated SaveManagerGui component and its CoreMenuData node.
+dofile(SBLT_CUS.path .. "Features/save_manager_gui.lua")
