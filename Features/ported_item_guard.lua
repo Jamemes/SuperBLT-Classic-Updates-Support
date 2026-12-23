@@ -254,6 +254,11 @@ local function patch_inventory_rows(gui, category, rows)
 				row.dlc_locked = "sblt_cus_incompatible_item"
 				row.sblt_cus_incompatible_description = incompatible_reason_text(item, category)
 				if category ~= "masks" then
+					-- The lock icon normally fades the entire weapon thumbnail to 35%.
+					-- Keep the weapon art fully opaque and white while retaining its lock badge.
+					row.bitmap_locked_color = Color.white
+					row.bitmap_locked_alpha = 1
+					row.bitmap_locked_blend_mode = "normal"
 					row.sblt_cus_original_weapon_id = original.weapon_id
 					row.sblt_cus_restore_available = item.sblt_cus_incompatible_type == "weapon_parts"
 
