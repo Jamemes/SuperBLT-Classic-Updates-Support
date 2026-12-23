@@ -371,23 +371,26 @@ end
 -- Some Update 2 branches read crafted_items directly instead of using
 -- get_crafted_category_slot. Guard the name helpers at their public boundary.
 if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_crafted_name_guard_installed then
+	local function make_crafted_name_guard(original_method)
+		return function(self, category, slot, ...)
+			local crafted_items = self._global and self._global.crafted_items
+			local category_items = type(crafted_items) == "table" and crafted_items[category]
+			local item = type(category_items) == "table" and category_items[slot]
+			if item ~= nil and type(item) ~= "table" then
+				return ""
+			end
+			return original_method(self, category, slot, ...)
+		end
+	end
 	local guarded_name_methods = {
 		"get_weapon_name_by_category_slot",
 		"get_mask_name_by_category_slot",
 		"get_crafted_custom_name"
 	}
 	for _, method in ipairs(guarded_name_methods) do
-		local original = Hooks:GetFunction(BlackMarketManager, method)
-		if type(original) == "function" then
-			Hooks:OverrideFunction(BlackMarketManager, method, function(self, category, slot, ...)
-				local crafted_items = self._global and self._global.crafted_items
-				local category_items = type(crafted_items) == "table" and crafted_items[category]
-				local item = type(category_items) == "table" and category_items[slot]
-				if item ~= nil and type(item) ~= "table" then
-					return ""
-				end
-				return original(self, category, slot, ...)
-			end)
+		local original_method = Hooks:GetFunction(BlackMarketManager, method)
+		if type(original_method) == "function" then
+			Hooks:OverrideFunction(BlackMarketManager, method, make_crafted_name_guard(original_method))
 		end
 	end
 	BlackMarketManager._sblt_cus_crafted_name_guard_installed = true
@@ -404,13 +407,9 @@ if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_weapon_cate
 			if type(self._global.weapons) ~= "table" then
 				self._global.weapons = {}
 			end
-			if type(sanitize_weapon_registry) == "function" then
-				sanitize_weapon_registry(self._global.weapons)
-			else
-				for weapon_id, weapon_data in pairs(self._global.weapons) do
-					if type(weapon_data) ~= "table" then
-						self._global.weapons[weapon_id] = nil
-					end
+			for weapon_id, weapon_data in pairs(self._global.weapons) do
+				if type(weapon_data) ~= "table" then
+					self._global.weapons[weapon_id] = nil
 				end
 			end
 			return original_get_weapon_category(self, category, ...)
