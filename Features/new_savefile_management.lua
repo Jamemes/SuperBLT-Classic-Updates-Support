@@ -135,6 +135,9 @@ function SavefileManager:ported_data_fix()
 		if not weapon_tweak or not factory_tweak then
 			return false
 		end
+		if not tweak_data.lootdrop.global_values[weapon_tweak.global_value or "normal"] then
+			return false
+		end
 		if managers.weapon_factory:get_factory_id_by_weapon_id(item.weapon_id) ~= item.factory_id then
 			return false
 		end
@@ -164,7 +167,10 @@ function SavefileManager:ported_data_fix()
 			return false
 		end
 		local mask_tweak = tweak_data.blackmarket.masks[item.mask_id]
-		if not mask_tweak then
+		if not mask_tweak or mask_tweak.inaccessible then
+			return false
+		end
+		if not tweak_data.lootdrop.global_values[item.global_value or "normal"] then
 			return false
 		end
 		local blueprint = type(item.blueprint) == "table" and item.blueprint or {}
@@ -180,6 +186,9 @@ function SavefileManager:ported_data_fix()
 			if saved_part then
 				local part_id = type(saved_part) == "table" and saved_part.id or saved_part
 				if not part_id or not tweak_data.blackmarket[category] or not tweak_data.blackmarket[category][part_id] then
+					return false
+				end
+				if type(saved_part) == "table" and not tweak_data.lootdrop.global_values[saved_part.global_value or "normal"] then
 					return false
 				end
 			end
