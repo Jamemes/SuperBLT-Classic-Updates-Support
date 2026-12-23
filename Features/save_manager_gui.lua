@@ -441,6 +441,10 @@ function SaveManagerGui:_handle_action(action)
 	if action.action == "select_slot" then
 		save_manager._save_manager_target_slot = tonumber(data)
 		self:refresh()
+		if save_manager._save_manager_startup_overlay and save_manager._save_manager_target_slot then
+			-- On the title screen, choosing a slot is the explicit load action.
+			save_manager:_save_manager_load_selected_slot(save_manager._save_manager_target_slot)
+		end
 	elseif action.action == "load_slot" then
 		save_manager:_save_manager_load_selected_slot(target_slot)
 	elseif action.action == "fresh_slot" then
