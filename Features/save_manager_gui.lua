@@ -81,13 +81,48 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 	SaveManagerGui.super._setup(self, is_start_page, component_data)
 
 	self._title_text:hide()
-	self._panel:child("back_button"):set_layer(210)
 	self._outline_panel:hide()
 
 	self._root = self._panel:panel({
 		name = "sblt_cus_save_manager_root",
 		layer = 200
 	})
+
+	-- Keep the native BACK [ESC] control inside the manager's own footer.
+	-- It remains the original MenuGuiComponentGeneric control, so both mouse
+	-- clicks and the engine's normal Esc navigation keep working.
+	local back_button = self._panel:child("back_button")
+	if alive(back_button) then
+		local footer_padding_x = 12
+		local footer_padding_y = 6
+		local footer_width = back_button:w() + footer_padding_x * 2
+		local footer_height = back_button:h() + footer_padding_y * 2
+		local footer_x = self._panel:w() - footer_width - 10
+		local footer_y = self._panel:h() - footer_height - 8
+
+		self._back_button_footer = self._panel:panel({
+			name = "sblt_cus_save_manager_back_footer",
+			x = footer_x,
+			y = footer_y,
+			w = footer_width,
+			h = footer_height,
+			layer = 205
+		})
+		self._back_button_footer:rect({
+			color = UI.panel_alt,
+			alpha = 0.98,
+			layer = -1
+		})
+		self._back_button_footer:rect({
+			color = UI.border,
+			h = 2,
+			layer = 1
+		})
+
+		back_button:set_layer(210)
+		back_button:set_right(footer_x + footer_width - footer_padding_x)
+		back_button:set_bottom(footer_y + footer_height - footer_padding_y)
+	end
 	self._import_page = 1
 	self._backup_page = 1
 	self._actions = {}
@@ -223,7 +258,7 @@ function SaveManagerGui:refresh()
 	local header_h = 58
 	local error_h = save_manager._save_manager_error_status and 58 or 0
 	local content_y = header_h + error_h + (error_h > 0 and 8 or 0) + 6
-	local content_h = math.max(170, height - content_y - margin)
+	local content_h = math.max(150, height - content_y - margin - 44)
 	local left_w = math.floor((width - margin * 2 - gap) * 0.39)
 	local right_x = margin + left_w + gap
 	local right_w = width - right_x - margin
@@ -457,7 +492,7 @@ function SaveManagerGui:_scroll_list(direction, x, y)
 	local save_manager = manager()
 	local error_h = save_manager._save_manager_error_status and 58 or 0
 	local content_y = header_h + error_h + (error_h > 0 and 8 or 0) + 6
-	local content_h = math.max(170, height - content_y - margin)
+	local content_h = math.max(150, height - content_y - margin - 44)
 	local left_w = math.floor((width - margin * 2 - gap) * 0.39)
 	local right_x = margin + left_w + gap
 	local import_h = math.floor((content_h - 10) * 0.57)
