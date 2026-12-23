@@ -680,8 +680,13 @@ Hooks:Add("MenuManagerBuildCustomMenus", "SBLT_CUS.SaveManager.Build", function(
 		back_callback = "sblt_cus_save_manager_back"
 	})
 	menu._parameters = menu._parameters or {}
-	menu._parameters.modifier = "SBLTCUSSaveManagerInitiator"
-	menu._parameters.refresh = "SBLTCUSSaveManagerInitiator"
+	local function update_save_manager_node(node)
+		return managers.savefile:_save_manager_render_node(node)
+	end
+	-- CoreMenuData:get_node() and CoreMenuLogic:_refresh_node() iterate these
+	-- parameters with ipairs(), so they must be arrays of callable functions.
+	menu._parameters.modifier = {update_save_manager_node}
+	menu._parameters.refresh = {update_save_manager_node}
 	nodes[SAVE_MANAGER_NODE] = menu
 
 	if not nodes.options:item(SAVE_MANAGER_NODE) then
