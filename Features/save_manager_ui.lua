@@ -392,6 +392,9 @@ function SavefileManager:_save_manager_import(source_slot, target_slot)
 						self._save_manager_error_status = nil
 						self._save_manager_retry_slot = nil
 						self._save_manager_error_detail = nil
+						if self._save_manager_startup_overlay and self:_save_manager_finish_startup() then
+							return
+						end
 						self:show_save_manager({target_slot = target_slot, refresh = true})
 					end)
 				end
@@ -424,6 +427,9 @@ function SavefileManager:_save_manager_restore_backup(entry, target_slot)
 						self._save_manager_retry_slot = nil
 						self._save_manager_error_detail = nil
 						self._save_manager_target_slot = Global.save_slots and Global.save_slots.current_slot or target_slot
+						if self._save_manager_startup_overlay and self:_save_manager_finish_startup() then
+							return
+						end
 						self:show_save_manager({target_slot = self._save_manager_target_slot, refresh = true})
 					end, function(reason)
 						self:show_save_manager({
@@ -463,10 +469,17 @@ function SavefileManager:_save_manager_activate_slot(target_slot, allow_version_
 	self._save_manager_target_slot = target_slot
 	self._save_manager_error_status = nil
 	self._save_manager_retry_slot = nil
+	if self._save_manager_startup_overlay and self:_save_manager_finish_startup() then
+		return
+	end
 	self:show_save_manager({target_slot = target_slot})
 end
 
 function SavefileManager:_save_manager_load_selected_slot(target_slot)
+	target_slot = tonumber(target_slot)
+	if not target_slot then
+		return
+	end
 	local slots = Global.save_slots or {}
 	local data = slots[target_slot]
 	if not slot_has_data(data) then
@@ -482,6 +495,9 @@ function SavefileManager:_save_manager_load_selected_slot(target_slot)
 						self._save_manager_target_slot = target_slot
 						self._save_manager_error_status = nil
 						self._save_manager_retry_slot = nil
+						if self._save_manager_startup_overlay and self:_save_manager_finish_startup() then
+							return
+						end
 						self:show_save_manager({target_slot = target_slot, refresh = true})
 					end
 				},
@@ -500,7 +516,7 @@ function SavefileManager:_save_manager_load_selected_slot(target_slot)
 	local current_key = managers.network and managers.network.matchmake and managers.network.matchmake._BUILD_SEARCH_INTEREST_KEY
 	local saved_key = data.game_version
 	local needs_load = tonumber(slots.current_slot) ~= tonumber(target_slot) or not (Global.savefile_manager and Global.savefile_manager.progress_loaded)
-	if needs_load and saved_key and current_key and saved_key ~= current_key then
+	if needs_load and saved_key ~= current_key then
 		managers.system_menu:show({
 			title = loc("sblt_cus_save_manager_key_mismatch_title"),
 			text = loc("sblt_cus_save_manager_key_mismatch", {
@@ -564,8 +580,11 @@ function SavefileManager:_save_manager_retry()
 		self._save_manager_error_status = nil
 		self._save_manager_retry_slot = nil
 		self._save_manager_error_detail = nil
+		if self._save_manager_startup_overlay and self:_save_manager_finish_startup() then
+			return
+		end
 		self:show_save_manager({
-			target_slot = self._save_manager_target_slot or 1,
+			target_slot = self._save_manager_target_slot,
 			refresh = true
 		})
 	end)
