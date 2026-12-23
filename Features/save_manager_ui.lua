@@ -300,10 +300,11 @@ function SavefileManager:show_save_manager(options)
 	local startup_overlay = options.startup_overlay == true
 		or self._save_manager_startup_overlay == true
 		or state_name == "menu_titlescreen"
+	local first_startup_open = startup_overlay and not self._save_manager_startup_initialized
 
 	if startup_overlay then
 		self._save_manager_startup_overlay = true
-		if not self._save_manager_startup_initialized then
+		if first_startup_open then
 			self._save_manager_startup_initialized = true
 			self._save_manager_target_slot = nil
 			Global.save_slots = type(Global.save_slots) == "table" and Global.save_slots or {}
@@ -311,8 +312,7 @@ function SavefileManager:show_save_manager(options)
 			Global.save_slots.current_slot = nil
 			Global.savefile_manager = Global.savefile_manager or {}
 			Global.savefile_manager.progress_loaded = false
-		end
-		if options.target_slot ~= nil then
+		elseif options.target_slot ~= nil then
 			self._save_manager_target_slot = tonumber(options.target_slot)
 		end
 	else
