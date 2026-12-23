@@ -175,6 +175,42 @@ if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_inert_verif
 		BlackMarketManager._sblt_cus_inert_verify_installed = true
 	end
 end
+-- Older saves may contain boolean weapon registry entries. Never let the
+-- inventory UI index one as if it were a BlackMarketManager weapon record.
+if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_weapon_registry_guard_installed then
+	local original_weapon_unlocked = Hooks:GetFunction(BlackMarketManager, "weapon_unlocked")
+	if type(original_weapon_unlocked) == "function" then
+		Hooks:OverrideFunction(BlackMarketManager, "weapon_unlocked", function(self, weapon_id)
+			local registry = self._global and self._global.weapons
+			local record = type(registry) == "table" and registry[weapon_id]
+			if type(record) ~= "table" then
+				return false
+			end
+			return original_weapon_unlocked(self, weapon_id)
+		end)
+	end
+
+	local original_weapon_unlocked_by_crafted = Hooks:GetFunction(BlackMarketManager, "weapon_unlocked_by_crafted")
+	if type(original_weapon_unlocked_by_crafted) == "function" then
+		Hooks:OverrideFunction(BlackMarketManager, "weapon_unlocked_by_crafted", function(self, category, slot)
+			local crafted_items = self._global and self._global.crafted_items
+			local category_items = type(crafted_items) == "table" and crafted_items[category]
+			local crafted = type(category_items) == "table" and category_items[slot]
+			if type(crafted) ~= "table" then
+				return false
+			end
+
+			local registry = self._global and self._global.weapons
+			local record = type(registry) == "table" and registry[crafted.weapon_id]
+			if type(record) ~= "table" then
+				return false
+			end
+			return original_weapon_unlocked_by_crafted(self, category, slot)
+		end)
+	end
+
+	BlackMarketManager._sblt_cus_weapon_registry_guard_installed = true
+end
 
 local function get_compatible_weapon_icon_path(weapon_id, cosmetics)
 	if type(weapon_id) ~= "string" then
