@@ -128,42 +128,48 @@ function SavefileManager:ported_data_fix()
 
 	local function weapon_is_compatible(item, category)
 		if type(item) ~= "table" or type(item.weapon_id) ~= "string" or type(item.factory_id) ~= "string" then
-			return false
+			return false, "invalid_weapon_data"
 		end
 		local weapon_tweak = tweak_data.weapon[item.weapon_id]
 		local factory_tweak = tweak_data.weapon.factory[item.factory_id]
-		if not weapon_tweak or not factory_tweak then
-			return false
+		if not weapon_tweak then
+			return false, "missing_weapon"
+		end
+		if not factory_tweak then
+			return false, "missing_weapon_factory"
 		end
 		local expected_selection = category == "primaries" and 2 or category == "secondaries" and 1
 		if expected_selection and (not weapon_tweak.use_data or weapon_tweak.use_data.selection_index ~= expected_selection) then
-			return false
+			return false, "invalid_weapon_category"
 		end
 		if type(item.blueprint) ~= "table" or #item.blueprint == 0 then
-			return false
+			return false, "invalid_weapon_blueprint"
 		end
 		if not tweak_data.lootdrop.global_values[weapon_tweak.global_value or "normal"] then
-			return false
+			return false, "invalid_weapon_global_value"
 		end
 		if managers.weapon_factory:get_factory_id_by_weapon_id(item.weapon_id) ~= item.factory_id then
-			return false
+			return false, "weapon_factory_mismatch"
 		end
 		if item.cosmetics and (not item.cosmetics.id or not tweak_data.blackmarket.weapon_skins[item.cosmetics.id]) then
-			return false
+			return false, "missing_weapon_cosmetic"
 		end
 		local allowed_parts = {}
 		for _, part_id in ipairs(factory_tweak.uses_parts or {}) do
 			allowed_parts[part_id] = true
 		end
 		for _, part_id in ipairs(item.blueprint) do
-			if type(part_id) ~= "string" or not tweak_data.weapon.factory.parts[part_id] or not allowed_parts[part_id] then
-				return false
+			if type(part_id) ~= "string" or not tweak_data.weapon.factory.parts[part_id] then
+				return false, "missing_weapon_part"
+			end
+			if not allowed_parts[part_id] then
+				return false, "weapon_part_not_supported"
 			end
 		end
 		local global_values = item.global_values or {}
 		for part_id, global_value in pairs(global_values) do
 			if not tweak_data.lootdrop.global_values[global_value or "normal"] then
-				return false
+				return false, "invalid_weapon_part_global_value"
 			end
 		end
 		return true
@@ -171,43 +177,49 @@ function SavefileManager:ported_data_fix()
 
 	local function mask_is_compatible(item)
 		if type(item) ~= "table" or type(item.mask_id) ~= "string" then
-			return false
+			return false, "invalid_mask_data"
 		end
 		local mask_tweak = tweak_data.blackmarket.masks[item.mask_id]
-		if not mask_tweak or mask_tweak.inaccessible then
-			return false
+		if not mask_tweak then
+			return false, "missing_mask"
+		end
+		if mask_tweak.inaccessible then
+			return false, "inaccessible_mask"
 		end
 		if not tweak_data.lootdrop.global_values[item.global_value or "normal"] then
-			return false
+			return false, "invalid_mask_global_value"
 		end
 		if type(item.blueprint) ~= "table" then
-			return false
+			return false, "invalid_mask_blueprint"
 		end
 		local blueprint = item.blueprint
 		for type_id, saved_part in pairs(blueprint) do
-			if not blueprint_categories[type_id] or type(saved_part) ~= "table" then
-				return false
+			if not blueprint_categories[type_id] then
+				return false, "unsupported_mask_component_type"
+			end
+			if type(saved_part) ~= "table" then
+				return false, "invalid_mask_blueprint"
 			end
 		end
 		for type_id, category in pairs(blueprint_categories) do
 			local default_part = default_mask_blueprint[type_id]
 			local saved_part = blueprint[type_id]
 			if not default_part and saved_part then
-				return false
+				return false, "unsupported_mask_component"
 			end
 			if default_part and not saved_part then
-				return false
+				return false, "incomplete_mask_blueprint"
 			end
 			if saved_part then
 				if type(saved_part) ~= "table" or not saved_part.id then
-					return false
+					return false, "invalid_mask_blueprint"
 				end
 				local part_id = saved_part.id
 				if not tweak_data.blackmarket[category] or not tweak_data.blackmarket[category][part_id] then
-					return false
+					return false, "missing_mask_component"
 				end
 				if not tweak_data.lootdrop.global_values[saved_part.global_value or "normal"] then
-					return false
+					return false, "invalid_mask_component_global_value"
 				end
 			end
 		end
@@ -282,8 +294,10 @@ function SavefileManager:ported_data_fix()
 		proxy.category = category
 		proxy.slot = slot
 		proxy.equipped = false
+		local _, reason = item_is_compatible(category, original)
 		proxy.sblt_cus_incompatible = true
 		proxy.sblt_cus_incompatible_data = original
+		proxy.sblt_cus_incompatible_reason = item.sblt_cus_incompatible_reason or reason or "unknown"
 		return proxy
 	end
 
