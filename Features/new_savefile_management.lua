@@ -405,70 +405,105 @@ function SavefileManager:preserved_job_dialog(data)
 	})
 end
 
+function SavefileManager:_continue_without_loading_save()
+	-- Build a new save from the managers' current default state. Do not read
+	-- the broken progress file or any other existing save slot.
+	local new_data = {}
+	self:perform_save(new_data)
+	if new_data.UserManager then
+		new_data.UserManager[10] = false
+		new_data.UserManager[36] = 1.4
+	end
+	self:perform_load(new_data, "port_progress")
+
+	-- The title-screen normally leaves itself after its save-load sequence.
+	-- This manual path completes that sequence itself, so leave the title
+	-- screen explicitly once the fresh progress has been initialized.
+	local state_machine = rawget(_G, "game_state_machine")
+	if state_machine then
+		local state_ok, state_name = pcall(function()
+			return state_machine:current_state_name()
+		end)
+		if state_ok and state_name == "menu_titlescreen" then
+			local transition_ok, transition_error = pcall(function()
+				state_machine:change_state_by_name("menu_main")
+			end)
+			if not transition_ok and BLT and BLT.Log then
+				BLT:Log(LogLevel.ERROR, "[SBLT CUS] Could not leave the title screen after starting with fresh progress: " .. tostring(transition_error))
+			end
+		end
+	end
+end
+
 function SavefileManager:_show_save_read_error_dialog(status, selected_slot)
+	local has_backups = type(self.has_local_periodic_backups) == "function" and self:has_local_periodic_backups()
+	local help_key = has_backups and "sblt_cus_save_read_error_help" or "sblt_cus_save_read_error_help_no_backup"
 	local error_text = string.format(managers.localization:text("sblt_cus_save_not_loaded"), tostring(status))
-	local help_text = managers.localization:text("sblt_cus_save_read_error_help")
+	local help_text = managers.localization:text(help_key)
+	local button_list = {}
+
+	-- Only display this action when there is at least one usable backup file.
+	if has_backups then
+		table.insert(button_list, {
+			text = managers.localization:text("sblt_cus_load_backup"),
+			callback_func = function()
+				self:show_local_periodic_backup_menu(
+					function()
+						self:_show_save_read_error_dialog(status, selected_slot)
+					end,
+					function()
+						local state_machine = rawget(_G, "game_state_machine")
+						if state_machine then
+							local state_ok, state_name = pcall(function()
+								return state_machine:current_state_name()
+							end)
+							if state_ok and state_name == "menu_titlescreen" then
+								local transition_ok, transition_error = pcall(function()
+									state_machine:change_state_by_name("menu_main")
+								end)
+								if not transition_ok and BLT and BLT.Log then
+									BLT:Log(LogLevel.ERROR, "[SBLT CUS] Could not leave the title screen after backup restore: " .. tostring(transition_error))
+								end
+							end
+						end
+					end
+				)
+			end
+		})
+	end
+
+	-- This action starts a clean progress profile and does not load the broken save.
+	table.insert(button_list, {
+		text = managers.localization:text("sblt_cus_continue_fresh"),
+		callback_func = function()
+			self:_continue_without_loading_save()
+		end
+	})
+	table.insert(button_list, {
+		text = managers.localization:text("sblt_cus_quit_game"),
+		callback_func = function()
+			if setup and type(setup.quit) == "function" then
+				setup:quit()
+			elseif MenuCallbackHandler and MenuCallbackHandler._dialog_quit_yes then
+				MenuCallbackHandler:_dialog_quit_yes()
+			end
+		end
+	})
+
+	-- Keep the retry action separated from the three main choices.
+	table.insert(button_list, {text = " ", no_close = true})
+	table.insert(button_list, {
+		text = managers.localization:text("sblt_cus_try_again"),
+		callback_func = function()
+			self:_load(selected_slot)
+		end
+	})
 
 	managers.system_menu:show({
 		title = managers.localization:text("sblt_cus_save_read_warning_title"),
 		text = error_text .. "\n\n" .. help_text,
 		focus_button = 1,
-		button_list = {
-			{
-				text = managers.localization:text("sblt_cus_try_again"),
-				callback_func = function()
-					self:_load(selected_slot)
-				end
-			},
-			-- Non-actionable spacer: it creates a gap and cannot close the dialog.
-			{text = " ", no_close = true},
-			{
-				text = managers.localization:text("sblt_cus_quit_game"),
-				callback_func = function()
-					if setup and type(setup.quit) == "function" then
-						setup:quit()
-					elseif MenuCallbackHandler and MenuCallbackHandler._dialog_quit_yes then
-						MenuCallbackHandler:_dialog_quit_yes()
-					end
-				end
-			},
-			{
-				text = managers.localization:text("sblt_cus_continue_backup"),
-				callback_func = function()
-					if managers and managers.savefile and type(managers.savefile.show_local_periodic_backup_menu) == "function" then
-						self:show_local_periodic_backup_menu(
-							function()
-								self:_show_save_read_error_dialog(status, selected_slot)
-							end,
-							function()
-								local state_machine = rawget(_G, "game_state_machine")
-								if state_machine then
-									local state_ok, state_name = pcall(function()
-										return state_machine:current_state_name()
-									end)
-									if state_ok and state_name == "menu_titlescreen" then
-										local transition_ok, transition_error = pcall(function()
-											state_machine:change_state_by_name("menu_main")
-										end)
-										if not transition_ok and BLT and BLT.Log then
-											BLT:Log(LogLevel.ERROR, "[SBLT CUS] Could not leave the title screen after backup restore: " .. tostring(transition_error))
-										end
-									end
-								end
-							end
-						)
-					else
-						message_dialog(
-							managers.localization:text("sblt_cus_save_read_warning_title"),
-							managers.localization:text("sblt_cus_backup_empty"),
-							function()
-								self:_show_save_read_error_dialog(status, selected_slot)
-							end
-						)
-					end
-				end
-			}
-		}
+		button_list = button_list
 	})
 end
 

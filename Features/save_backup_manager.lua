@@ -322,6 +322,22 @@ local function get_restore_entries(root)
 	return entries
 end
 
+function SavefileManager:has_local_periodic_backups()
+	local profile_directory = get_local_profile_directory()
+	if not profile_directory then
+		return false
+	end
+
+	local root = profile_directory .. "/" .. BACKUP_FOLDER_NAME
+	for _, entry in ipairs(get_restore_entries(root)) do
+		if (file_size(entry.path) or 0) > 0 then
+			return true
+		end
+	end
+
+	return false
+end
+
 local function get_save_status(save_data)
 	if not save_data then
 		return nil
