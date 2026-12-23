@@ -488,6 +488,7 @@ Hooks:Add("CoreMenuData.LoadDataMenu", "SBLT_CUS_SaveManager.LoadDataMenu", func
 			["_meta"] = "node",
 			["name"] = SAVE_MANAGER_NODE,
 			["menu_components"] = "open_sblt_cus_save_manager",
+			["back_callback"] = "sblt_cus_save_manager_back",
 			["no_item_parent"] = true,
 			["no_menu_wrapper"] = true,
 			["scene_state"] = menu_id == "start_menu" and "blackmarket_item" or nil,
@@ -531,5 +532,15 @@ Hooks:Add("MenuManagerBuildCustomMenus", "SBLT_CUS_SaveManager.AddMenuItems", fu
 	if not nodes then return end
 	add_save_manager_menu_item(nodes.options)
 end)
+
+-- The parent Options node has no menu_components entry of its own, so the
+-- engine does not automatically call set_active_components() when navigating
+-- back to it. Close the custom component explicitly before the node is popped.
+function MenuCallbackHandler:sblt_cus_save_manager_back()
+	local component_manager = managers and managers.menu_component
+	if component_manager and type(component_manager.close_open_sblt_cus_save_manager_gui) == "function" then
+		component_manager:close_open_sblt_cus_save_manager_gui()
+	end
+end
 
 MenuHelper:AddComponent("open_sblt_cus_save_manager", SaveManagerGui)
