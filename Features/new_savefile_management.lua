@@ -178,7 +178,7 @@ function SavefileManager:ported_data_fix()
 				state.reason = "missing_weapon_cosmetic"
 			end
 		end
-		state.cosmetics = deep_clone(cosmetic)
+		state.cosmetics = type(cosmetic) == "table" and deep_clone(cosmetic) or nil
 
 		if item.factory_id ~= factory_id then
 			state.reason = "weapon_factory_mismatch"
@@ -407,7 +407,7 @@ function SavefileManager:ported_data_fix()
 				proxy.factory_id = weapon_state.factory_id
 				proxy.blueprint = deep_clone(weapon_state.blueprint)
 				proxy.global_values = deep_clone(weapon_state.global_values)
-				proxy.cosmetics = deep_clone(weapon_state.cosmetics)
+				proxy.cosmetics = type(weapon_state.cosmetics) == "table" and deep_clone(weapon_state.cosmetics) or nil
 				proxy.sblt_cus_incompatible_type = "weapon_parts"
 				proxy.sblt_cus_incompatible_parts = deep_clone(weapon_state.incompatible_parts)
 				proxy.sblt_cus_restore_available = true
