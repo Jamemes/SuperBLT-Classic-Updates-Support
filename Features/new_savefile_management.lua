@@ -602,8 +602,16 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 			data = Global.save_slots[version_matched]
 			Global.save_slots.current_slot = version_matched
 		else
-			message_dialog(managers.localization:text("sblt_cus_game_version_changed"), managers.localization:text("sblt_cus_slot_not_found"))
-			self:change_slot()
+			-- Open the save manager only after the informational dialog closes.
+			-- Opening a menu node while a system-menu dialog is active can be
+			-- swallowed by the menu stack, leaving the player at the title screen.
+			message_dialog(
+				managers.localization:text("sblt_cus_game_version_changed"),
+				managers.localization:text("sblt_cus_slot_not_found"),
+				function()
+					self:change_slot()
+				end
+			)
 			return
 		end
 	end
