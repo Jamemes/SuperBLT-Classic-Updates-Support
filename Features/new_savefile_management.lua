@@ -347,6 +347,15 @@ function SavefileManager:perform_load(cache, progress_port)
 
 	Global.savefile_manager.progress_loaded = true
 
+	-- Snapshot the successfully loaded progress into a local-only native save,
+	-- then copy its bytes into the periodic backup folders.
+	if not progress_port and not self._local_restore_busy and type(self._schedule_local_periodic_backups) == "function" then
+		local backup_ok, backup_error = pcall(self._schedule_local_periodic_backups, self)
+		if not backup_ok and BLT and BLT.Log then
+			BLT:Log(LogLevel.ERROR, "[SBLT CUS Save Backup] backup after load failed: " .. tostring(backup_error))
+		end
+	end
+
 	if data.job_preserved then
 		self.show_continue_job_button = data
 		self:preserved_job_dialog(data)
@@ -505,8 +514,11 @@ function SavefileManager:_save(_, _, save_system)
 			data = {Global.save_slots}
 		}, function(_, result_data)
 			local result = type(result_data) == "table" and result_data[self.PROGRESS_SLOT]
-			if result and result.status == "OK" and not suppress_local_backup then
-				self:_schedule_local_periodic_backups()
+			if result and result.status == "OK" and not suppress_local_backup and type(self._schedule_local_periodic_backups) == "function" then
+				local backup_ok, backup_error = pcall(self._schedule_local_periodic_backups, self)
+				if not backup_ok and BLT and BLT.Log then
+					BLT:Log(LogLevel.ERROR, "[SBLT CUS Save Backup] backup after save failed: " .. tostring(backup_error))
+				end
 			end
 		end)
 	elseif type(NewSave) == "userdata" then
@@ -522,8 +534,11 @@ function SavefileManager:_save(_, _, save_system)
 			local status_ok, status = pcall(function()
 				return table.get_key(SaveData, result_data:status())
 			end)
-			if status_ok and status == "OK" and not suppress_local_backup then
-				self:_schedule_local_periodic_backups()
+			if status_ok and status == "OK" and not suppress_local_backup and type(self._schedule_local_periodic_backups) == "function" then
+				local backup_ok, backup_error = pcall(self._schedule_local_periodic_backups, self)
+				if not backup_ok and BLT and BLT.Log then
+					BLT:Log(LogLevel.ERROR, "[SBLT CUS Save Backup] backup after save failed: " .. tostring(backup_error))
+				end
 			end
 		end, nil, "progress")
 	end
@@ -796,10 +811,6 @@ function SavefileManager:update(t, dt)
 		self._show_gui_time = nil
 	end
 
-	if self._local_backup_start_pending then
-		self._local_backup_start_pending = nil
-		self:_start_local_periodic_backups()
-	end
 end
 
 function SavefileManager:is_in_loading_sequence()
