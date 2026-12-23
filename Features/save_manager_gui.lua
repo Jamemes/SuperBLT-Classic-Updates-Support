@@ -337,10 +337,22 @@ function SaveManagerGui:refresh()
 		self:_add_row(slots_panel, title, subtitle, 8, slot_area_y + (slot - 1) * slot_row_h, left_w - 16, slot_row_h - 2, "select_slot", slot, accent)
 	end
 
-	if not startup_overlay then
-		self:_add_button(slots_panel, loc("sblt_cus_save_manager_load_selected"), 8, content_h - 77, left_w - 16, 32, "load_slot", target_slot, Color("245247"))
-		self:_add_button(slots_panel, loc("sblt_cus_save_manager_start_fresh"), 8, content_h - 39, left_w - 16, 30, "fresh_slot", target_slot, Color("49353A"))
-	end
+	self:_add_button(
+		slots_panel,
+		loc("sblt_cus_save_manager_load_selected"),
+		8, content_h - 77, left_w - 16, 32,
+		target_slot and "load_slot" or nil,
+		target_slot,
+		target_slot and Color("245247") or UI.muted
+	)
+	self:_add_button(
+		slots_panel,
+		loc("sblt_cus_save_manager_start_fresh"),
+		8, content_h - 39, left_w - 16, 30,
+		target_slot and "fresh_slot" or nil,
+		target_slot,
+		target_slot and Color("49353A") or UI.muted
+	)
 
 	-- Import list and local backups share the right column.
 	local right_gap = 10
@@ -427,9 +439,6 @@ function SaveManagerGui:_handle_action(action)
 	if action.action == "select_slot" then
 		save_manager._save_manager_target_slot = tonumber(data)
 		self:refresh()
-		if save_manager._save_manager_startup_overlay and save_manager._save_manager_target_slot then
-			save_manager:_save_manager_load_selected_slot(save_manager._save_manager_target_slot)
-		end
 	elseif action.action == "load_slot" then
 		save_manager:_save_manager_load_selected_slot(target_slot)
 	elseif action.action == "fresh_slot" then
