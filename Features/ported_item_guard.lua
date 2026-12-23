@@ -256,8 +256,6 @@ local function patch_inventory_rows(gui, category, rows)
 				if category ~= "masks" then
 					row.sblt_cus_original_weapon_id = original.weapon_id
 					row.sblt_cus_restore_available = item.sblt_cus_incompatible_type == "weapon_parts"
-					-- BlackMarketGui prioritizes lock_text over reputation/DLC lock reasons.
-					row.lock_text = managers.localization:to_upper_text("sblt_cus_incompatible_item") .. "\n"
 
 					local icon_path
 					if type(original.weapon_id) == "string" and tweak_data.weapon[original.weapon_id] then
@@ -426,6 +424,22 @@ end
 
 if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_description_installed then
 	if type(BlackMarketGui.update_info_text) == "function" then
+		-- Set the lock message on the selected slot immediately before the
+		-- game's own update_info_text reads it. This reliably overrides the
+		-- reputation/DLC message on game builds that recreate slot data.
+		Hooks:PreHook(BlackMarketGui, "update_info_text", "SBLT_CUS_Inert_Lock_Text", function(self)
+			local slot_data = self._slot_data
+			if not slot_data or not slot_data.sblt_cus_incompatible then
+				return
+			end
+			if slot_data.category ~= "primaries" and slot_data.category ~= "secondaries" then
+				return
+			end
+
+			slot_data.unlocked = false
+			slot_data.lock_text = managers.localization:to_upper_text("sblt_cus_incompatible_item") .. "\\n"
+		end)
+
 		Hooks:PostHook(BlackMarketGui, "update_info_text", "SBLT_CUS_Inert_Description", function(self)
 			local slot_data = self._slot_data
 			if not slot_data or not slot_data.sblt_cus_incompatible then
@@ -440,7 +454,7 @@ if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_description_i
 			local description = self._info_texts and self._info_texts[4]
 			if alive(description) then
 				local current_text = description:text() or ""
-				local separator = current_text ~= "" and "\n\n" or ""
+				local separator = current_text ~= "" and "\\n\\n" or ""
 				self:set_info_text(4, current_text .. separator .. reason)
 				local _, _, _, text_height = description:text_rect()
 				description:set_h(text_height)
