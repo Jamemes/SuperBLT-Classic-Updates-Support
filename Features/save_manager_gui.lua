@@ -496,25 +496,40 @@ Hooks:Add("CoreMenuData.LoadDataMenu", "SBLT_CUS_SaveManager.LoadDataMenu", func
 	end
 end)
 
-local function add_save_manager_menu_item(parent, anchor, position)
-	if not parent or parent:item(SAVE_MANAGER_NODE) then
+local function add_save_manager_menu_item(options_node)
+	if not options_node then
 		return
 	end
-	MenuHelper:AddMenuItem(
-		parent,
-		SAVE_MANAGER_NODE,
-		"sblt_cus_save_manager_menu",
-		"sblt_cus_save_manager_help",
-		anchor,
-		position
-	)
+
+	-- The manager belongs inside Options, above every regular setting.
+	if not options_node:item(SAVE_MANAGER_NODE) then
+		MenuHelper:AddMenuItem(
+			options_node,
+			SAVE_MANAGER_NODE,
+			"sblt_cus_save_manager_menu",
+			"sblt_cus_save_manager_help",
+			1
+		)
+	end
+
+	-- Keep a visible gap between the manager shortcut and normal Options entries.
+	if not options_node:item("sblt_cus_save_manager_spacing") then
+		local divider = options_node:create_item({
+			type = "MenuItemDivider",
+			size = 18,
+			no_text = true
+		}, {
+			name = "sblt_cus_save_manager_spacing",
+			text_id = "",
+			localize = false
+		})
+		options_node:insert_item(divider, 2)
+	end
 end
 
 Hooks:Add("MenuManagerBuildCustomMenus", "SBLT_CUS_SaveManager.AddMenuItems", function(_, nodes)
 	if not nodes then return end
-	add_save_manager_menu_item(nodes.main, "divider_test2", "after")
-	add_save_manager_menu_item(nodes.pause, "edit_game_settings", "after")
-	add_save_manager_menu_item(nodes.lobby, "edit_game_settings", "after")
+	add_save_manager_menu_item(nodes.options)
 end)
 
 MenuHelper:AddComponent("open_sblt_cus_save_manager", SaveManagerGui)
