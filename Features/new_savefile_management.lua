@@ -167,7 +167,10 @@ function SavefileManager:ported_data_fix()
 		state.reason = nil
 		state.factory_id = factory_id
 
-		local cosmetic = item.cosmetics
+		local cosmetic = type(item.cosmetics) == "table" and item.cosmetics or nil
+		if item.cosmetics and not cosmetic then
+			state.reason = "missing_weapon_cosmetic"
+		end
 		if cosmetic then
 			local skin = cosmetic.id and tweak_data.blackmarket.weapon_skins[cosmetic.id]
 			if not skin or skin.weapon_id ~= item.weapon_id then
