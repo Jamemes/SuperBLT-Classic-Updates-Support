@@ -397,7 +397,6 @@ if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_rows_installe
 							text = managers.localization:text("dialog_yes"),
 						callback_func = function()
 							if restore_incompatible_weapon(self, {category = category, slot = slot}) then
-								managers.menu_component:post_event("menu_enter")
 							end
 						end
 					},
