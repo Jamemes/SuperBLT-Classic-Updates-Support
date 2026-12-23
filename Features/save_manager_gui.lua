@@ -78,6 +78,7 @@ local function error_hint(status)
 end
 
 function SaveManagerGui:_setup(is_start_page, component_data)
+	self._sblt_cus_startup_overlay = component_data and component_data.sblt_cus_startup_overlay == true
 	SaveManagerGui.super._setup(self, is_start_page, component_data)
 
 	self._title_text:hide()
@@ -93,6 +94,10 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 	-- clicks and the engine's normal Esc navigation keep working.
 	local back_button = self._panel:child("back_button")
 	if alive(back_button) then
+		if self._sblt_cus_startup_overlay then
+			back_button:set_text(utf8.to_upper(loc("sblt_cus_quit_game")))
+			self:make_fine_text(back_button)
+		end
 		local footer_padding_x = 12
 		local footer_padding_y = 6
 		local footer_width = back_button:w() + footer_padding_x * 2
@@ -244,11 +249,17 @@ function SaveManagerGui:refresh()
 	self._hovered_action = nil
 
 	local save_manager = manager()
-	local slots = Global.save_slots or {current_slot = 1}
-	local active_slot = tonumber(slots.current_slot) or 1
-	local target_slot = tonumber(save_manager._save_manager_target_slot) or active_slot
+	local slots = Global.save_slots or {}
+	local startup_overlay = save_manager._save_manager_startup_overlay == true
+	local active_slot = not startup_overlay and tonumber(slots.current_slot) or nil
+	local target_slot = tonumber(save_manager._save_manager_target_slot)
+	if not startup_overlay then
+		target_slot = target_slot or active_slot
+	end
 	local max_slots = tonumber(save_manager.max_slots) or 10
-	target_slot = math.max(1, math.min(max_slots, target_slot))
+	if target_slot then
+		target_slot = math.max(1, math.min(max_slots, target_slot))
+	end
 	save_manager._save_manager_target_slot = target_slot
 
 	local width = self._root:w()
@@ -268,8 +279,8 @@ function SaveManagerGui:refresh()
 	header:rect({ color = UI.background, alpha = 0.97, layer = -1 })
 	self:_add_text(header, "manager_title", loc("sblt_cus_save_manager_title"), 12, 4, width - 250, 28, tweak_data.menu.pd2_medium_font_size, UI.text)
 	local active_summary = loc("sblt_cus_save_manager_slot_summary", {
-		ACTIVE = tostring(active_slot),
-		TARGET = tostring(target_slot)
+		ACTIVE = tostring(active_slot or "-"),
+		TARGET = tostring(target_slot or "-")
 	})
 	self:_add_text(header, "active_summary", active_summary, 12, 29, width - 250, 22, tweak_data.menu.pd2_small_font_size, UI.muted)
 	self:_add_button(header, loc("sblt_cus_save_manager_refresh"), width - 224, 12, 212, 34, "refresh", nil, Color("245247"))
@@ -307,8 +318,8 @@ function SaveManagerGui:refresh()
 	for slot = 1, max_slots do
 		local data = slots[slot]
 		local is_filled = type(data) == "table" and count_items(data) > 0
-		local is_active = slot == active_slot
-		local is_target = slot == target_slot
+		local is_active = active_slot ~= nil and slot == active_slot
+		local is_target = target_slot ~= nil and slot == target_slot
 		local markers = ""
 		if is_active then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_active") .. "]" end
 		if is_target then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_target") .. "]" end
@@ -326,8 +337,10 @@ function SaveManagerGui:refresh()
 		self:_add_row(slots_panel, title, subtitle, 8, slot_area_y + (slot - 1) * slot_row_h, left_w - 16, slot_row_h - 2, "select_slot", slot, accent)
 	end
 
-	self:_add_button(slots_panel, loc("sblt_cus_save_manager_load_selected"), 8, content_h - 77, left_w - 16, 32, "load_slot", target_slot, Color("245247"))
-	self:_add_button(slots_panel, loc("sblt_cus_save_manager_start_fresh"), 8, content_h - 39, left_w - 16, 30, "fresh_slot", target_slot, Color("49353A"))
+	if not startup_overlay then
+		self:_add_button(slots_panel, loc("sblt_cus_save_manager_load_selected"), 8, content_h - 77, left_w - 16, 32, "load_slot", target_slot, Color("245247"))
+		self:_add_button(slots_panel, loc("sblt_cus_save_manager_start_fresh"), 8, content_h - 39, left_w - 16, 30, "fresh_slot", target_slot, Color("49353A"))
+	end
 
 	-- Import list and local backups share the right column.
 	local right_gap = 10
@@ -409,15 +422,23 @@ function SaveManagerGui:_handle_action(action)
 	local data = action.data
 
 	if action.action == "select_slot" then
-		save_manager._save_manager_target_slot = tonumber(data) or target_slot
+		save_manager._save_manager_target_slot = tonumber(data)
 		self:refresh()
+		if save_manager._save_manager_startup_overlay and save_manager._save_manager_target_slot then
+			save_manager:_save_manager_load_selected_slot(save_manager._save_manager_target_slot)
+		end
 	elseif action.action == "load_slot" then
 		save_manager:_save_manager_load_selected_slot(target_slot)
 	elseif action.action == "fresh_slot" then
 		save_manager:_save_manager_start_fresh(target_slot)
 	elseif action.action == "import" then
-		save_manager:_save_manager_import(tonumber(data), target_slot)
+		if target_slot then
+			save_manager:_save_manager_import(tonumber(data), target_slot)
+		end
 	elseif action.action == "restore_backup" then
+		if not target_slot then
+			return
+		end
 		local entry = save_manager._save_manager_backup_entries and save_manager._save_manager_backup_entries[tonumber(data)]
 		if entry then
 			save_manager:_save_manager_restore_backup(entry, target_slot)
@@ -461,6 +482,24 @@ function SaveManagerGui:mouse_moved(button, x, y)
 		self._hovered_action = nil
 	end
 	return hovered ~= nil, hovered and "link" or nil
+end
+
+function SaveManagerGui:mouse_clicked(o, button, x, y)
+	if self._sblt_cus_startup_overlay then
+		local back_button = alive(self._panel) and self._panel:child("back_button")
+		if alive(back_button) and back_button:inside(x, y) then
+			manager():_save_manager_exit_startup()
+			return true
+		end
+	end
+	return SaveManagerGui.super.mouse_clicked(self, o, button, x, y)
+end
+
+function SaveManagerGui:back_pressed()
+	if self._sblt_cus_startup_overlay then
+		manager():_save_manager_exit_startup()
+		return true
+	end
 end
 
 function SaveManagerGui:mouse_pressed(button, x, y)
