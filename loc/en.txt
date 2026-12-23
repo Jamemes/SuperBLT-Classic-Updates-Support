@@ -128,6 +128,16 @@
 
 	"blt_restart_required" : "Restart Required",
 	"blt_restart_required_desc" : "One or more mods require a full game restart to work correctly!",
-	"blt_restart_required_details" : "The following mod(s) require a full game restart to work correctly:\n$mods\n\nContinuing to play without restarting could cause crashes!\nDo you want to close the game now?"
+	"blt_restart_required_details" : "The following mod(s) require a full game restart to work correctly:\n$mods\n\nContinuing to play without restarting could cause crashes!\nDo you want to close the game now?",
 
+	"sblt_cus_save_backups" : "Local Save Backups",
+	"sblt_cus_save_backups_help" : "Create and restore daily, weekly and monthly save backups. Backups are stored locally outside Steam Cloud.",
+	"sblt_cus_backup_title" : "Local Save Backups",
+	"sblt_cus_backup_path_error" : "The local PAYDAY 2 save folder could not be found. No backup was written.",
+	"sblt_cus_backup_empty" : "No local backups were found.",
+	"sblt_cus_backup_daily" : "Daily",
+	"sblt_cus_backup_weekly" : "Weekly",
+	"sblt_cus_backup_monthly" : "Monthly",
+	"sblt_cus_backup_restore_confirm" : "Restore this backup? Current progress will be replaced after the restore is confirmed.",
+	"sblt_cus_forbid_in_lobby" : "Local save backups can only be restored while outside a multiplayer lobby."
 }

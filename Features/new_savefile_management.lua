@@ -489,6 +489,8 @@ function SavefileManager:_save(_, _, save_system)
 	local slot = Global.save_slots.current_slot
 	Global.save_slots[slot] = Global.save_slots[slot] or {}
 	self:perform_save(Global.save_slots[slot])
+	local suppress_local_backup = self._suppress_local_backup_once == true
+	self._suppress_local_backup_once = nil
 
 	if type(SaveGameManager) == "userdata" then
 		SaveGameManager:save({
@@ -501,7 +503,12 @@ function SavefileManager:_save(_, _, save_system)
 			details = "",
 			save_system = save_system or self.SAVE_SYSTEM,
 			data = {Global.save_slots}
-		}, function() end)
+		}, function(_, result_data)
+			local result = type(result_data) == "table" and result_data[self.PROGRESS_SLOT]
+			if result and result.status == "OK" and not suppress_local_backup then
+				self:_schedule_local_periodic_backups()
+			end
+		end)
 	elseif type(NewSave) == "userdata" then
 		local param_map = {
 			save_slots = self.PROGRESS_SLOT,
@@ -511,7 +518,14 @@ function SavefileManager:_save(_, _, save_system)
 		save_data:set_subtitle("")
 		save_data:set_details("")
 		save_data:set_information(Global.save_slots)
-		SavefileTaskHandler:new(NewSave:save(save_data, param_map), 3, function() end, nil, "progress")
+		SavefileTaskHandler:new(NewSave:save(save_data, param_map), 3, function(result_data)
+			local status_ok, status = pcall(function()
+				return table.get_key(SaveData, result_data:status())
+			end)
+			if status_ok and status == "OK" and not suppress_local_backup then
+				self:_schedule_local_periodic_backups()
+			end
+		end, nil, "progress")
 	end
 
 	self:refresh_current_slot_name(true)
@@ -781,6 +795,11 @@ function SavefileManager:update(t, dt)
 		end
 		self._show_gui_time = nil
 	end
+
+	if self._local_backup_start_pending then
+		self._local_backup_start_pending = nil
+		self:_start_local_periodic_backups()
+	end
 end
 
 function SavefileManager:is_in_loading_sequence()
@@ -795,3 +814,6 @@ end
 
 function SavefileManager:load_settings()
 end
+
+-- Keep the local-only backup feature isolated from the original save handler.
+dofile(SBLT_CUS.path .. "Features/save_backup_manager.lua")
