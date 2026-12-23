@@ -6,6 +6,46 @@ local function is_inert(item)
 	return type(item) == "table" and item.sblt_cus_incompatible == true
 end
 
+local function original_item(item)
+	if type(item) == "table" and type(item.sblt_cus_incompatible_data) == "table" then
+		return item.sblt_cus_incompatible_data
+	end
+	return item or {}
+end
+
+local function localize_item_name(item, category)
+	item = original_item(item)
+	local item_id = category == "masks" and item.mask_id or item.weapon_id
+	local item_tweak = category == "masks" and tweak_data.blackmarket.masks[item_id] or tweak_data.weapon[item_id]
+	local name
+	if item.custom_name and item.custom_name ~= "" then
+		name = item.custom_name
+	elseif item_tweak and item_tweak.name_id then
+		local ok, value = pcall(managers.localization.text, managers.localization, item_tweak.name_id)
+		if ok and value and value ~= "" then
+			name = value
+		end
+	end
+	if not name and category ~= "masks" and item.factory_id then
+		local ok, value = pcall(managers.weapon_factory.get_weapon_name_by_factory_id, managers.weapon_factory, item.factory_id)
+		if ok and value and value ~= "" then
+			name = value
+		end
+	end
+	return name or tostring(item_id or item.factory_id or "Unknown item")
+end
+
+local function incompatible_reason_text(item, category)
+	local reason_id = type(item.sblt_cus_incompatible_reason) == "string" and item.sblt_cus_incompatible_reason or "unknown"
+	local key = "sblt_cus_incompatible_reason_" .. reason_id
+	local item_id = category == "masks" and original_item(item).mask_id or original_item(item).weapon_id
+	local ok, value = pcall(managers.localization.text, managers.localization, key, {ITEM = tostring(item_id or "unknown")})
+	if ok and value and value ~= "" and value ~= key then
+		return value
+	end
+	return managers.localization:text("sblt_cus_incompatible_reason_unknown")
+end
+
 local function inert_default_weapon(category)
 	local weapon_id = category == "primaries" and "amcar" or "glock_17"
 	if not tweak_data.weapon[weapon_id] then
@@ -141,7 +181,13 @@ local function patch_inventory_rows(gui, category, rows)
 		if type(row) == "table" and row.slot then
 			local item = managers.blackmarket:get_crafted_category_slot(category, row.slot)
 			if is_inert(item) then
-				row.name_localized = managers.localization:text("sblt_cus_incompatible_item")
+				local original = original_item(item)
+				local item_name = localize_item_name(item, category)
+				local incompatible_suffix = managers.localization:text("sblt_cus_incompatible_suffix")
+				row.sblt_cus_incompatible = true
+				row.sblt_cus_incompatible_reason = item.sblt_cus_incompatible_reason or "unknown"
+				row.sblt_cus_incompatible_item_name = item_name
+				row.name_localized = item_name .. " " .. incompatible_suffix
 				row.raw_name_localized = row.name_localized
 				row.custom_name_text = nil
 				row.custom_name_text_right = nil
@@ -153,6 +199,10 @@ local function patch_inventory_rows(gui, category, rows)
 				row.mini_icons = {}
 				row.new_drop_data = nil
 				row.dlc_locked = "sblt_cus_incompatible_item"
+				row.sblt_cus_incompatible_description = incompatible_reason_text(item, category)
+				if category ~= "masks" then
+					row.sblt_cus_original_weapon_id = original.weapon_id
+				end
 				if type(gui.get_lock_icon) == "function" then
 					local ok, lock = pcall(gui.get_lock_icon, gui, row, "guis/textures/pd2/lock_incompatible")
 					if ok and lock then
@@ -208,4 +258,30 @@ if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_rows_installe
 	install_post_hook("populate_masks", "masks")
 	install_post_hook("populate_masks_new", "masks")
 	BlackMarketGui._sblt_cus_inert_rows_installed = true
+end
+
+if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_description_installed then
+	if type(BlackMarketGui.update_info_text) == "function" then
+		Hooks:PostHook(BlackMarketGui, "update_info_text", "SBLT_CUS_Inert_Description", function(self)
+			local slot_data = self._slot_data
+			if not slot_data or not slot_data.sblt_cus_incompatible then
+				return
+			end
+
+			local reason = slot_data.sblt_cus_incompatible_description
+			if not reason or reason == "" then
+				reason = managers.localization:text("sblt_cus_incompatible_reason_unknown")
+			end
+
+			local description = self._info_texts and self._info_texts[4]
+			if alive(description) then
+				local current_text = description:text() or ""
+				local separator = current_text ~= "" and "\\n\\n" or ""
+				self:set_info_text(4, current_text .. separator .. reason)
+				local _, _, _, text_height = description:text_rect()
+				description:set_h(text_height)
+			end
+		end)
+	end
+	BlackMarketGui._sblt_cus_inert_description_installed = true
 end
