@@ -273,11 +273,7 @@ function SavefileManager:ported_data_fix()
 		elseif #state.incompatible_parts > 0 then
 			state.reason = "weapon_parts"
 		end
-		if #state.incompatible_parts > 0 then
-			state.reason = "weapon_parts"
-		end
 		state.fully_compatible = state.reason == nil and #state.incompatible_parts == 0
-		state.restore_available = true
 		return state
 	end
 
