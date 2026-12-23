@@ -349,8 +349,8 @@ function SavefileManager:_save_manager_load_selected_slot(target_slot)
 
 	local current_key = managers.network and managers.network.matchmake and managers.network.matchmake._BUILD_SEARCH_INTEREST_KEY
 	local saved_key = data.game_version
-	local is_switching_slot = tonumber(slots.current_slot) ~= tonumber(target_slot)
-	if is_switching_slot and saved_key and current_key and saved_key ~= current_key then
+	local needs_load = tonumber(slots.current_slot) ~= tonumber(target_slot) or not (Global.savefile_manager and Global.savefile_manager.progress_loaded)
+	if needs_load and saved_key and current_key and saved_key ~= current_key then
 		managers.system_menu:show({
 			title = loc("sblt_cus_save_manager_key_mismatch_title"),
 			text = loc("sblt_cus_save_manager_key_mismatch", {
