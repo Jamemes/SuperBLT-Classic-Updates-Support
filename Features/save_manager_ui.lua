@@ -175,6 +175,7 @@ function SavefileManager:_save_manager_close_startup_overlay()
 	self._save_manager_startup_overlay = nil
 	self._save_manager_startup_initialized = nil
 	self._save_manager_startup_opening = nil
+	self._save_manager_startup_node_requested = nil
 
 	local component_manager = managers and managers.menu_component
 	if component_manager and type(component_manager.close_open_sblt_cus_save_manager_gui) == "function" then
@@ -231,62 +232,56 @@ function SavefileManager:_save_manager_open_startup_overlay()
 		attempts = attempts + 1
 		local menu = managers and managers.menu
 		local component_manager = managers and managers.menu_component
-		local create_component = component_manager and component_manager.create_open_sblt_cus_save_manager_gui
 		local get_component = component_manager and component_manager.open_sblt_cus_save_manager_gui
 
-		if menu and type(menu.open_menu) == "function" and type(menu.input_enabled) == "function"
-			and component_manager and type(create_component) == "function" and type(get_component) == "function"
-			and component_manager._ws and component_manager._fullscreen_ws then
+		if menu and type(menu.open_menu) == "function" and type(menu.open_node) == "function"
+			and type(menu.input_enabled) == "function" and component_manager and type(get_component) == "function" then
 			local ok, error_text = pcall(function()
-				if not menu:active_menu() then
-					-- Keep the game state on menu_titlescreen, but create the normal
-					-- menu renderer so mouse and keyboard input reach live components.
+				local active = menu:active_menu()
+				if not active then
+					-- Build the regular menu renderer/input route, but keep the game
+					-- state on menu_titlescreen. The save manager node stays on top.
 					menu:open_menu("menu_main")
 					self._save_manager_startup_root_menu_open = true
+					active = menu:active_menu()
 				end
-				if not menu:active_menu() then
+				if not active then
 					error("main menu did not create an active menu tree")
 				end
+
 				menu:input_enabled(true)
+				local active_node = active.logic and active.logic:selected_node()
+				local node_is_open = active_node and active_node:parameters()
+					and active_node:parameters().name == SAVE_MANAGER_NODE
 
-				local existing = get_component(component_manager)
-				if existing then
-					component_manager:close_open_sblt_cus_save_manager_gui()
+				if not node_is_open and not self._save_manager_startup_node_requested then
+					self._save_manager_startup_node_requested = true
+					menu:open_node(SAVE_MANAGER_NODE)
 				end
-
-				-- Reuse the real SaveManagerGui, but mount it directly as a live
-				-- component. This avoids navigating away from the title-screen state.
-				local startup_node = {
-					parameters = function()
-						return {
-							menu_component_data = {
-								sblt_cus_startup_overlay = true
-							}
-						}
-					end
-				}
-				create_component(component_manager, startup_node)
-
-				local component = get_component(component_manager)
-				if not component then
-					error("SaveManagerGui component was not created")
-				end
-				component._sblt_cus_startup_overlay = true
 			end)
 
-			if ok then
-				self._save_manager_startup_opening = nil
-				log_manager("startup save manager opened while menu_titlescreen remains active")
-				return
+			if not ok then
+				log_manager("could not open startup save manager node: " .. tostring(error_text), true)
+			else
+				local active = menu:active_menu()
+				local active_node = active and active.logic and active.logic:selected_node()
+				local node_is_open = active_node and active_node:parameters()
+					and active_node:parameters().name == SAVE_MANAGER_NODE
+				local component = get_component(component_manager)
+				if node_is_open and component then
+					self._save_manager_startup_opening = nil
+					log_manager("startup save manager node opened before leaving menu_titlescreen")
+					return
+				end
 			end
-			log_manager("could not create title-screen save manager: " .. tostring(error_text), true)
 		end
 
 		if attempts < 200 and DelayedCalls and type(DelayedCalls.Add) == "function" then
 			DelayedCalls:Add(delayed_id, 0.1, try_open)
 		else
 			self._save_manager_startup_opening = nil
-			log_manager("timed out waiting for title-screen menu workspaces", true)
+			self._save_manager_startup_node_requested = nil
+			log_manager("timed out waiting for the startup save manager node", true)
 			self:_save_manager_open_fallback()
 		end
 	end
