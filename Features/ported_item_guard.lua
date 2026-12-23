@@ -437,7 +437,7 @@ if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_description_i
 			end
 
 			slot_data.unlocked = false
-			slot_data.lock_text = managers.localization:to_upper_text("sblt_cus_incompatible_item") .. "\\n"
+			slot_data.lock_text = managers.localization:to_upper_text("sblt_cus_incompatible_item") .. "\n"
 		end)
 
 		Hooks:PostHook(BlackMarketGui, "update_info_text", "SBLT_CUS_Inert_Description", function(self)
@@ -454,7 +454,7 @@ if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_description_i
 			local description = self._info_texts and self._info_texts[4]
 			if alive(description) then
 				local current_text = description:text() or ""
-				local separator = current_text ~= "" and "\\n\\n" or ""
+				local separator = current_text ~= "" and "\n\n" or ""
 				self:set_info_text(4, current_text .. separator .. reason)
 				local _, _, _, text_height = description:text_rect()
 				description:set_h(text_height)
