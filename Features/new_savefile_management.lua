@@ -760,6 +760,11 @@ function SavefileManager:_continue_without_loading_save()
 	-- routine as the first-run "clear progress" action.
 	self:_start_new_progress(self._save_manager_target_slot or 1, false)
 
+	if self._save_manager_startup_overlay and type(self._save_manager_finish_startup) == "function"
+		and self:_save_manager_finish_startup() then
+		return
+	end
+
 	-- Complete the title-screen transition normally performed after loading.
 	local state_machine = rawget(_G, "game_state_machine")
 	if state_machine then
