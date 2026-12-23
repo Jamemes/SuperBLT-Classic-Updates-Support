@@ -136,7 +136,7 @@ function SavefileManager:ported_data_fix()
 			return false
 		end
 		local expected_selection = category == "primaries" and 2 or category == "secondaries" and 1
-		if expected_selection and weapon_tweak.use_data and weapon_tweak.use_data.selection_index ~= expected_selection then
+		if expected_selection and (not weapon_tweak.use_data or weapon_tweak.use_data.selection_index ~= expected_selection) then
 			return false
 		end
 		if type(item.blueprint) ~= "table" or #item.blueprint == 0 then
@@ -180,7 +180,15 @@ function SavefileManager:ported_data_fix()
 		if not tweak_data.lootdrop.global_values[item.global_value or "normal"] then
 			return false
 		end
-		local blueprint = type(item.blueprint) == "table" and item.blueprint or {}
+		if type(item.blueprint) ~= "table" then
+			return false
+		end
+		local blueprint = item.blueprint
+		for type_id, saved_part in pairs(blueprint) do
+			if not blueprint_categories[type_id] or type(saved_part) ~= "table" then
+				return false
+			end
+		end
 		for type_id, category in pairs(blueprint_categories) do
 			local default_part = default_mask_blueprint[type_id]
 			local saved_part = blueprint[type_id]
