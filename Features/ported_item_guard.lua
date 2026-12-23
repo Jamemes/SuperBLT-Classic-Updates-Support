@@ -277,9 +277,6 @@ local function patch_inventory_rows(gui, category, rows)
 						row.bg_texture = nil
 					end
 					row.bitmap_texture = icon_path
-					-- Keep the weapon's own icon, but visibly mark it as incompatible.
-					-- BlackMarketGui applies bitmap_color to the item thumbnail.
-					row.bitmap_color = Color(0.45, 0.45, 0.45)
 				end
 				if type(gui.get_lock_icon) == "function" then
 					local ok, lock = pcall(gui.get_lock_icon, gui, row, "guis/textures/pd2/lock_incompatible")
