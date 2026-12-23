@@ -478,7 +478,7 @@ function SavefileManager:_schedule_local_periodic_backups()
 	self:_start_local_periodic_backups()
 end
 
-local function apply_restored_data(manager, data, entry)
+local function apply_restored_data(manager, data, entry, on_success)
 	if type(data) ~= "table" then
 		log_backup("selected backup does not contain a save table", true)
 		manager._local_restore_busy = nil
@@ -498,9 +498,16 @@ local function apply_restored_data(manager, data, entry)
 	manager._suppress_local_backup_once = true
 	manager:_save()
 	log_backup(string.format("restore requested from local %s backup %s", entry.kind, entry.key))
+
+	if type(on_success) == "function" then
+		local callback_ok, callback_error = pcall(on_success)
+		if not callback_ok then
+			log_backup("post-restore callback failed: " .. tostring(callback_error), true)
+		end
+	end
 end
 
-function SavefileManager:restore_local_periodic_backup(entry)
+function SavefileManager:restore_local_periodic_backup(entry, on_success)
 	if type(entry) ~= "table" or type(entry.path) ~= "string" then
 		return
 	end
@@ -531,7 +538,7 @@ function SavefileManager:restore_local_periodic_backup(entry)
 
 	local function on_loaded(data, status)
 		if status == "OK" then
-			apply_restored_data(self, data, entry)
+			apply_restored_data(self, data, entry, on_success)
 		else
 			self._local_restore_profile_directory = nil
 			self._local_restore_busy = nil
@@ -575,24 +582,40 @@ function SavefileManager:restore_local_periodic_backup(entry)
 	end
 end
 
-function SavefileManager:show_local_periodic_backup_menu()
-	local profile_directory, path_error = get_local_profile_directory()
-	if not profile_directory then
+function SavefileManager:show_local_periodic_backup_menu(on_back, on_restore_success)
+	local function show_menu_error(text)
+		local back_button
+		if type(on_back) == "function" then
+			back_button = {
+				text = managers.localization:text("menu_back"),
+				cancel_button = true,
+				callback_func = function()
+					on_back()
+				end
+			}
+		else
+			back_button = {
+				text = managers.localization:text("dialog_ok"),
+				cancel_button = true
+			}
+		end
+
 		managers.system_menu:show({
 			title = managers.localization:text("sblt_cus_backup_title"),
-			text = managers.localization:text("sblt_cus_backup_path_error"),
-			button_list = {{text = managers.localization:text("dialog_ok")}}
+			text = text,
+			button_list = {back_button}
 		})
+	end
+
+	local profile_directory, path_error = get_local_profile_directory()
+	if not profile_directory then
+		show_menu_error(managers.localization:text("sblt_cus_backup_path_error"))
 		log_backup("backup menu could not locate local backup directory: " .. tostring(path_error), true)
 		return
 	end
 	local root, directory_error = make_directories(profile_directory)
 	if not root then
-		managers.system_menu:show({
-			title = managers.localization:text("sblt_cus_backup_title"),
-			text = managers.localization:text("sblt_cus_backup_path_error"),
-			button_list = {{text = managers.localization:text("dialog_ok")}}
-		})
+		show_menu_error(managers.localization:text("sblt_cus_backup_path_error"))
 		log_backup("backup menu could not create local backup directory: " .. tostring(directory_error), true)
 		return
 	end
@@ -605,7 +628,7 @@ function SavefileManager:show_local_periodic_backup_menu()
 	local entries = get_restore_entries(root)
 	local buttons = {}
 	if #entries == 0 then
-		table.insert(buttons, {text = managers.localization:text("sblt_cus_backup_empty")})
+		table.insert(buttons, {text = managers.localization:text("sblt_cus_backup_empty"), no_close = true})
 	else
 		for _, entry in ipairs(entries) do
 			local selected = entry
@@ -615,18 +638,28 @@ function SavefileManager:show_local_periodic_backup_menu()
 					managers.system_menu:show({
 						title = managers.localization:text("sblt_cus_backup_title"),
 						text = managers.localization:text("sblt_cus_backup_restore_confirm"),
+						focus_button = 1,
 						button_list = {
 							{text = managers.localization:text("dialog_yes"), callback_func = function()
-								self:restore_local_periodic_backup(selected)
+								self:restore_local_periodic_backup(selected, on_restore_success)
 							end},
-							{text = managers.localization:text("dialog_no"), cancel_button = true}
+							{text = managers.localization:text("dialog_no"), cancel_button = true, callback_func = function()
+								self:show_local_periodic_backup_menu(on_back, on_restore_success)
+							end}
 						}
 					})
 				end
 			})
 		end
 	end
-	table.insert(buttons, {text = managers.localization:text("menu_back"), cancel_button = true})
+
+	table.insert(buttons, {
+		text = managers.localization:text("menu_back"),
+		cancel_button = true,
+		callback_func = type(on_back) == "function" and function()
+			on_back()
+		end or nil
+	})
 	managers.system_menu:show({
 		title = managers.localization:text("sblt_cus_backup_title"),
 		button_list = buttons

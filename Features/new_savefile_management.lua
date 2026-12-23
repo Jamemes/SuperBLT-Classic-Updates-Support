@@ -405,11 +405,7 @@ function SavefileManager:preserved_job_dialog(data)
 	})
 end
 
-function SavefileManager:_handle_save_read_error(status, selected_slot)
-	if BLT and BLT.Log then
-		BLT:Log(LogLevel.ERROR, "[SBLT CUS] Save read failed: " .. tostring(status))
-	end
-
+function SavefileManager:_show_save_read_error_dialog(status, selected_slot)
 	local error_text = string.format(managers.localization:text("sblt_cus_save_not_loaded"), tostring(status))
 	local help_text = managers.localization:text("sblt_cus_save_read_error_help")
 
@@ -440,17 +436,48 @@ function SavefileManager:_handle_save_read_error(status, selected_slot)
 				text = managers.localization:text("sblt_cus_continue_backup"),
 				callback_func = function()
 					if managers and managers.savefile and type(managers.savefile.show_local_periodic_backup_menu) == "function" then
-						managers.savefile:show_local_periodic_backup_menu()
+						self:show_local_periodic_backup_menu(
+							function()
+								self:_show_save_read_error_dialog(status, selected_slot)
+							end,
+							function()
+								local state_machine = rawget(_G, "game_state_machine")
+								if state_machine then
+									local state_ok, state_name = pcall(function()
+										return state_machine:current_state_name()
+									end)
+									if state_ok and state_name == "menu_titlescreen" then
+										local transition_ok, transition_error = pcall(function()
+											state_machine:change_state_by_name("menu_main")
+										end)
+										if not transition_ok and BLT and BLT.Log then
+											BLT:Log(LogLevel.ERROR, "[SBLT CUS] Could not leave the title screen after backup restore: " .. tostring(transition_error))
+										end
+									end
+								end
+							end
+						)
 					else
 						message_dialog(
 							managers.localization:text("sblt_cus_save_read_warning_title"),
-							managers.localization:text("sblt_cus_backup_empty")
+							managers.localization:text("sblt_cus_backup_empty"),
+							function()
+								self:_show_save_read_error_dialog(status, selected_slot)
+							end
 						)
 					end
 				end
 			}
 		}
 	})
+end
+
+function SavefileManager:_handle_save_read_error(status, selected_slot)
+	if BLT and BLT.Log then
+		BLT:Log(LogLevel.ERROR, "[SBLT CUS] Save read failed: " .. tostring(status))
+	end
+
+	self:_show_save_read_error_dialog(status, selected_slot)
 end
 
 local function get_save_load_status(save_data)
