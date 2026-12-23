@@ -443,7 +443,7 @@ if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_description_i
 			-- Write into the actual red lock label control after the game's
 			-- update pass. Some Classic Update builds ignore slot_data.lock_text.
 			local lock_message = managers.localization:to_upper_text("sblt_cus_incompatible_item")
-			self:set_info_text(3, lock_message)
+			self:set_info_text(3, "     " .. lock_message)
 			local _, _, _, lock_height = lock_text:text_rect()
 			local old_description_top = description:top()
 			local old_description_height = description:h()
