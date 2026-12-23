@@ -598,6 +598,10 @@ function SBLTCUSSaveManagerInitiator:modify_node(node)
 	return managers.savefile:_save_manager_render_node(node)
 end
 
+function SBLTCUSSaveManagerInitiator:refresh_node(node)
+	return self:modify_node(node)
+end
+
 function MenuCallbackHandler:sblt_cus_save_manager_select_slot(item)
 	local slot = tonumber(item:parameters().name:match("(%d+)$"))
 	if not slot then
