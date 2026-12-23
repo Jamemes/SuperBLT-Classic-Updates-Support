@@ -159,6 +159,8 @@
 	"sblt_cus_save_manager_backup_title" : "Restore local backup",
 	"sblt_cus_save_manager_backup_confirm" : "Restore the $KIND; backup from $KEY;? This backup contains the complete local progress-slot set and will replace the current set.",
 	"sblt_cus_save_manager_empty_slot_confirm" : "Slot $SLOT; is empty. Start a clean profile in this slot?",
+	"sblt_cus_save_manager_key_mismatch_title" : "Different game key",
+	"sblt_cus_save_manager_key_mismatch" : "Slot $SLOT; contains progress saved with a different game key ($SAVED_KEY;). The current game key is $CURRENT_KEY;. Loading it may cause compatibility issues or data loss. Load this slot anyway?",
 	"sblt_cus_save_manager_fresh_confirm" : "Start clean progress in slot $SLOT;? The progress currently stored in this slot will be replaced. Other slots will be kept.",
 	"sblt_cus_save_manager_error_header" : "SAVE LOAD ERROR",
 	"sblt_cus_save_manager_error_hint" : "The game could not read this save. Retry it, import another save file or restore a local backup. The error code is shown below.",
