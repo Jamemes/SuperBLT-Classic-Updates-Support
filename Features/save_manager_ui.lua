@@ -175,7 +175,6 @@ function SavefileManager:_save_manager_close_startup_overlay()
 	self._save_manager_startup_overlay = nil
 	self._save_manager_startup_initialized = nil
 	self._save_manager_startup_opening = nil
-	self._save_manager_startup_node_requested = nil
 
 	local component_manager = managers and managers.menu_component
 	if component_manager and type(component_manager.close_open_sblt_cus_save_manager_gui) == "function" then
