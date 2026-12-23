@@ -116,49 +116,6 @@ function SavefileManager:ported_data_fix()
 	crafted_items.secondaries = type(crafted_items.secondaries) == "table" and crafted_items.secondaries or {}
 	data.stashed_items = type(data.stashed_items) == "table" and data.stashed_items or {}
 
-	-- Update 2 saves can contain boolean entries in the weapon registry.
-	-- BlackMarketManager expects each entry to be a record with fields such as
-	-- .unlocked, .owned, .factory_id and .selection_index.
-	if type(blackmarket.weapons) == "table" then
-		for weapon_id, weapon_state in pairs(blackmarket.weapons) do
-			if type(weapon_state) ~= "table" then
-				local weapon_tweak = type(weapon_id) == "string" and tweak_data.weapon[weapon_id]
-				if type(weapon_tweak) == "table" then
-					local factory_id
-					if managers.weapon_factory and type(managers.weapon_factory.get_factory_id_by_weapon_id) == "function" then
-						local factory_ok, result = pcall(managers.weapon_factory.get_factory_id_by_weapon_id, managers.weapon_factory, weapon_id)
-						if factory_ok then
-							factory_id = result
-						end
-					end
-
-					local is_default, weapon_level, got_parent = false, 0, false
-					if managers.upgrades and type(managers.upgrades.get_value) == "function" then
-						local level_ok, default_value, level_value, parent_value = pcall(managers.upgrades.get_value, managers.upgrades, weapon_id)
-						if level_ok then
-							is_default = default_value == true
-							weapon_level = tonumber(level_value) or 0
-							got_parent = parent_value == true
-						end
-					end
-
-					local unlocked = weapon_state == true
-					local use_data = type(weapon_tweak.use_data) == "table" and weapon_tweak.use_data or nil
-					blackmarket.weapons[weapon_id] = {
-						owned = unlocked,
-						unlocked = unlocked,
-						factory_id = factory_id,
-						selection_index = use_data and use_data.selection_index,
-						level = weapon_level,
-						skill_based = got_parent or (not is_default and weapon_level == 0 and not weapon_tweak.global_value)
-					}
-				else
-					blackmarket.weapons[weapon_id] = nil
-				end
-			end
-		end
-	end
-
 	local default_mask_blueprint = managers.blackmarket:get_default_mask_blueprint()
 	local blueprint_categories = {
 		color = "colors",
