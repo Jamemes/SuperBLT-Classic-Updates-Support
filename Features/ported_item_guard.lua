@@ -16,7 +16,12 @@ end
 local function localize_item_name(item, category)
 	item = original_item(item)
 	local item_id = category == "masks" and item.mask_id or item.weapon_id
-	local item_tweak = category == "masks" and tweak_data.blackmarket.masks[item_id] or tweak_data.weapon[item_id]
+	local item_tweak
+	if category == "masks" then
+		item_tweak = tweak_data.blackmarket.masks[item_id]
+	else
+		item_tweak = tweak_data.weapon[item_id]
+	end
 	local name
 	if item.custom_name and item.custom_name ~= "" then
 		name = item.custom_name
@@ -276,7 +281,7 @@ if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_description_i
 			local description = self._info_texts and self._info_texts[4]
 			if alive(description) then
 				local current_text = description:text() or ""
-				local separator = current_text ~= "" and "\\n\\n" or ""
+				local separator = current_text ~= "" and "\n\n" or ""
 				self:set_info_text(4, current_text .. separator .. reason)
 				local _, _, _, text_height = description:text_rect()
 				description:set_h(text_height)
