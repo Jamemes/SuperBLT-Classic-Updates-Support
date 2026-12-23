@@ -405,10 +405,16 @@ function SavefileManager:preserved_job_dialog(data)
 	})
 end
 
-function SavefileManager:_start_new_progress()
+function SavefileManager:_start_new_progress(target_slot, preserve_slots)
 	-- A failed first save load can leave Global.save_slots uninitialized.
-	-- Start from a clean profile: only slot 1 is selected; slots 2-10 stay empty.
-	Global.save_slots = {current_slot = 1}
+	-- For startup recovery, discard the broken profile; for an empty slot in
+	-- the manager, preserve the other logical slots and reset only the target.
+	local slot = tonumber(target_slot) or 1
+	if preserve_slots and type(Global.save_slots) == "table" then
+		Global.save_slots.current_slot = slot
+	else
+		Global.save_slots = {current_slot = slot}
+	end
 	Global.savefile_manager = Global.savefile_manager or {}
 	Global.savefile_manager.progress_loaded = false
 	self._empty_slot = nil
@@ -426,7 +432,7 @@ end
 function SavefileManager:_continue_without_loading_save()
 	-- Never read or reuse the failed save. Use the exact same initialization
 	-- routine as the first-run "clear progress" action.
-	self:_start_new_progress()
+	self:_start_new_progress(self._save_manager_target_slot or 1, false)
 
 	-- Complete the title-screen transition normally performed after loading.
 	local state_machine = rawget(_G, "game_state_machine")
@@ -469,73 +475,19 @@ function SavefileManager:_confirm_continue_without_loading_save(status, selected
 end
 
 function SavefileManager:_show_save_read_error_dialog(status, selected_slot)
-	local has_backups = type(self.has_local_periodic_backups) == "function" and self:has_local_periodic_backups()
-	local help_key = has_backups and "sblt_cus_save_read_error_help" or "sblt_cus_save_read_error_help_no_backup"
-	local error_text = string.format(managers.localization:text("sblt_cus_save_not_loaded"), tostring(status))
-	local help_text = managers.localization:text(help_key)
-	local button_list = {}
-
-	-- Retry is always the first action and therefore the default focus.
-	table.insert(button_list, {
-		text = managers.localization:text("sblt_cus_try_again"),
-		callback_func = function()
-			self:_load(selected_slot)
-		end
-	})
-	table.insert(button_list, {text = " ", no_close = true})
-
-	-- Keep the remaining actions in the requested order.
-	if has_backups then
-		table.insert(button_list, {
-			text = managers.localization:text("sblt_cus_load_backup"),
-			callback_func = function()
-				self:show_local_periodic_backup_menu(
-					function()
-						self:_show_save_read_error_dialog(status, selected_slot)
-					end,
-					function()
-						local state_machine = rawget(_G, "game_state_machine")
-						if state_machine then
-							local state_ok, state_name = pcall(function()
-								return state_machine:current_state_name()
-							end)
-							if state_ok and state_name == "menu_titlescreen" then
-								local transition_ok, transition_error = pcall(function()
-									state_machine:change_state_by_name("menu_main")
-								end)
-								if not transition_ok and BLT and BLT.Log then
-									BLT:Log(LogLevel.ERROR, "[SBLT CUS] Could not leave the title screen after backup restore: " .. tostring(transition_error))
-								end
-							end
-						end
-					end
-				)
-			end
+	if type(self.show_save_manager) == "function" then
+		self:show_save_manager({
+			error_status = status,
+			retry_slot = selected_slot,
+			target_slot = self._save_manager_target_slot
+		})
+	else
+		managers.system_menu:show({
+			title = managers.localization:text("sblt_cus_save_read_warning_title"),
+			text = string.format(managers.localization:text("sblt_cus_save_not_loaded"), tostring(status)),
+			button_list = {{text = managers.localization:text("dialog_ok")}}
 		})
 	end
-
-	table.insert(button_list, {
-		text = managers.localization:text("sblt_cus_continue_fresh"),
-		callback_func = function()
-			self:_confirm_continue_without_loading_save(status, selected_slot)
-		end
-	})
-	table.insert(button_list, {
-		text = managers.localization:text("sblt_cus_quit_game"),
-		callback_func = function()
-			if setup and type(setup.quit) == "function" then
-				setup:quit()
-			elseif MenuCallbackHandler and MenuCallbackHandler._dialog_quit_yes then
-				MenuCallbackHandler:_dialog_quit_yes()
-			end
-		end
-	})
-	managers.system_menu:show({
-		title = managers.localization:text("sblt_cus_save_read_warning_title"),
-		text = error_text .. "\n\n" .. help_text,
-		focus_button = 1,
-		button_list = button_list
-	})
 end
 
 function SavefileManager:_handle_save_read_error(status, selected_slot)
@@ -558,7 +510,7 @@ local function get_save_load_status(save_data)
 	return ok and status or "UNKNOWN_ERROR"
 end
 
-function SavefileManager:_load(selected_slot)
+function SavefileManager:_load(selected_slot, on_success)
 	if type(SaveGameManager) == "userdata" then
 		local task_data = {
 			queued_in_save_manager = true,
@@ -575,7 +527,11 @@ function SavefileManager:_load(selected_slot)
 			end
 
 			if slot_data.status == "FILE_NOT_FOUND" then
-				-- A missing file is handled by the existing progress-port flow.
+				if type(on_success) == "function" then
+					self:_handle_save_read_error("FILE_NOT_FOUND", selected_slot)
+					return
+				end
+				-- A missing primary progress file uses the existing first-run flow.
 				message_dialog(
 					managers.localization:text("sblt_cus_new_save_system"),
 					string.format(managers.localization:text("sblt_cus_savefile_not_found"), slot_data.status),
@@ -587,6 +543,12 @@ function SavefileManager:_load(selected_slot)
 				self:_handle_save_read_error(slot_data.status, selected_slot)
 			else
 				self:perform_load(slot_data.data, selected_slot)
+				if type(on_success) == "function" then
+					local callback_ok, callback_error = pcall(on_success)
+					if not callback_ok and BLT and BLT.Log then
+						BLT:Log(LogLevel.ERROR, "[SBLT CUS] Post-load callback failed: " .. tostring(callback_error))
+					end
+				end
 			end
 		end)
 	elseif type(NewSave) == "userdata" then
@@ -598,12 +560,22 @@ function SavefileManager:_load(selected_slot)
 		table.insert(self._task_queue, SavefileTaskHandler:new(task, 2, function(save_data)
 			local status = get_save_load_status(save_data)
 			if status == "FILE_NOT_FOUND" then
-				-- A missing file is handled by the existing progress-port flow.
+				if type(on_success) == "function" then
+					self:_handle_save_read_error("FILE_NOT_FOUND", selected_slot)
+					return
+				end
+				-- A missing primary progress file uses the existing first-run flow.
 				self:perform_load(save_data and save_data:information(), selected_slot)
 			elseif status ~= "OK" then
 				self:_handle_save_read_error(status, selected_slot)
 			else
 				self:perform_load(save_data:information(), selected_slot)
+				if type(on_success) == "function" then
+					local callback_ok, callback_error = pcall(on_success)
+					if not callback_ok and BLT and BLT.Log then
+						BLT:Log(LogLevel.ERROR, "[SBLT CUS] Post-load callback failed: " .. tostring(callback_error))
+					end
+				end
 			end
 		end, function() end))
 	end
@@ -801,21 +773,10 @@ function SavefileManager:port_progress_dialog(result_data)
 end
 
 function SavefileManager:port_progress()
-	if type(SaveGameManager) == "userdata" then
-		SaveGameManager:iterate_savegame_slots({
-			queued_in_save_manager = true,
-			task_type = 6,
-			save_system = self.SAVE_SYSTEM,
-			first_slot = self.MIN_SLOT,
-			last_slot = self.MAX_SLOT
-		}, function(_, result_data)
-			self:port_progress_dialog(result_data)
-		end)
-	elseif type(NewSave) == "userdata" then
-		local result_data = {}
-		table.insert(self._task_queue, SavefileTaskHandler:new(NewSave:all_slots({save_system = self.SAVE_SYSTEM}), 1, function(slot)
-			result_data[slot] = true
-		end, function() self:port_progress_dialog(result_data) end))
+	if type(self.show_save_manager) == "function" then
+		self:show_save_manager({
+			target_slot = Global.save_slots and Global.save_slots.current_slot or 1
+		})
 	end
 end
 
@@ -835,60 +796,11 @@ function SavefileManager:perform_slot_change(slot)
 end
 
 function SavefileManager:change_slot()
-	local dialog_data = {
-		title = managers.localization:text("sblt_cus_choose_slot"),
-		button_list = {}
-	}
-
-	for i = 1, self.max_slots do
-		table.insert(dialog_data.button_list, {
-			text = self:current_slot(Global.save_slots[i], i),
-			callback_func = function()
-				local matchmake_key = managers.network.matchmake._BUILD_SEARCH_INTEREST_KEY
-				local game_version = Global.save_slots[i] and Global.save_slots[i].game_version
-				if game_version and game_version ~= matchmake_key then
-					local dialog_data = {
-						title = managers.localization:text("sblt_cus_choose_slot"),
-						text = string.format(managers.localization:text("sblt_cus_dialog_different_version"), matchmake_key, game_version),
-						button_list = {}
-					}
-
-					local yes_button = {
-						text = managers.localization:text("dialog_yes"),
-						callback_func = function()
-							self:perform_slot_change(i)
-						end
-					}
-					table.insert(dialog_data.button_list, yes_button)
-
-					local cancel_button = {
-						text = managers.localization:text("menu_back"),
-						callback_func = function()
-							self:change_slot()
-						end,
-						cancel_button = true
-					}
-					table.insert(dialog_data.button_list, cancel_button)
-
-					managers.system_menu:show(dialog_data)
-				else
-					self:perform_slot_change(i)
-				end
-			end
+	if type(self.show_save_manager) == "function" then
+		self:show_save_manager({
+			target_slot = Global.save_slots and Global.save_slots.current_slot or 1
 		})
 	end
-
-	if Global.savefile_manager.progress_loaded then
-		table.insert(dialog_data.button_list, {})
-
-		local cancel_button = {
-			text = managers.localization:text("menu_back"),
-			cancel_button = true
-		}
-		table.insert(dialog_data.button_list, cancel_button)
-	end
-
-	managers.system_menu:show(dialog_data)
 end
 
 function SavefileManager:show_icon(text)

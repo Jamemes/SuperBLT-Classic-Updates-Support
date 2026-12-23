@@ -322,6 +322,24 @@ local function get_restore_entries(root)
 	return entries
 end
 
+function SavefileManager:get_local_periodic_backup_entries()
+	local profile_directory, path_error = get_local_profile_directory()
+	if not profile_directory then
+		return {}, path_error
+	end
+	local root = profile_directory .. "/" .. BACKUP_FOLDER_NAME
+	local entries = get_restore_entries(root)
+	local usable = {}
+	for _, entry in ipairs(entries) do
+		local size = file_size(entry.path)
+		if size and size > 0 then
+			entry.size = size
+			table.insert(usable, entry)
+		end
+	end
+	return usable
+end
+
 function SavefileManager:has_local_periodic_backups()
 	local profile_directory = get_local_profile_directory()
 	if not profile_directory then
@@ -494,10 +512,11 @@ function SavefileManager:_schedule_local_periodic_backups()
 	self:_start_local_periodic_backups()
 end
 
-local function apply_restored_data(manager, data, entry, on_success)
+local function apply_restored_data(manager, data, entry, on_success, on_failure)
 	if type(data) ~= "table" then
 		log_backup("selected backup does not contain a save table", true)
 		manager._local_restore_busy = nil
+		if type(on_failure) == "function" then on_failure("INVALID_BACKUP_DATA") end
 		return
 	end
 
@@ -508,11 +527,18 @@ local function apply_restored_data(manager, data, entry, on_success)
 	manager._local_restore_busy = nil
 	if not ok then
 		log_backup("could not apply local backup " .. tostring(entry.key) .. ": " .. tostring(error_text), true)
+		if type(on_failure) == "function" then on_failure(error_text) end
 		return
 	end
 
 	manager._suppress_local_backup_once = true
-	manager:_save()
+	local save_ok, save_error = pcall(manager._save, manager)
+	if not save_ok then
+		manager._suppress_local_backup_once = nil
+		log_backup("could not save restored local backup: " .. tostring(save_error), true)
+		if type(on_failure) == "function" then on_failure(save_error) end
+		return
+	end
 	log_backup(string.format("restore requested from local %s backup %s", entry.kind, entry.key))
 
 	if type(on_success) == "function" then
@@ -523,23 +549,27 @@ local function apply_restored_data(manager, data, entry, on_success)
 	end
 end
 
-function SavefileManager:restore_local_periodic_backup(entry, on_success)
+function SavefileManager:restore_local_periodic_backup(entry, on_success, on_failure)
 	if type(entry) ~= "table" or type(entry.path) ~= "string" then
+		if type(on_failure) == "function" then on_failure("INVALID_BACKUP_ENTRY") end
 		return
 	end
 	if self._local_restore_busy or self._local_backup_busy then
 		log_backup("cannot restore while another local backup operation is active", true)
+		if type(on_failure) == "function" then on_failure("BACKUP_OPERATION_BUSY") end
 		return
 	end
 
 	local profile_directory, path_error = get_local_profile_directory()
 	if not profile_directory then
 		log_backup("cannot restore local backup: " .. tostring(path_error), true)
+		if type(on_failure) == "function" then on_failure(path_error) end
 		return
 	end
 	local root, directory_error = make_directories(profile_directory)
 	if not root then
 		log_backup("cannot access local save profile directory: " .. tostring(directory_error), true)
+		if type(on_failure) == "function" then on_failure(directory_error) end
 		return
 	end
 
@@ -547,6 +577,7 @@ function SavefileManager:restore_local_periodic_backup(entry, on_success)
 	local copied, copy_error = copy_file_atomic(entry.path, scratch_path)
 	if not copied then
 		log_backup("could not stage selected backup for restore: " .. tostring(copy_error), true)
+		if type(on_failure) == "function" then on_failure(copy_error) end
 		return
 	end
 	self._local_restore_busy = true
@@ -554,11 +585,12 @@ function SavefileManager:restore_local_periodic_backup(entry, on_success)
 
 	local function on_loaded(data, status)
 		if status == "OK" then
-			apply_restored_data(self, data, entry, on_success)
+			apply_restored_data(self, data, entry, on_success, on_failure)
 		else
 			self._local_restore_profile_directory = nil
 			self._local_restore_busy = nil
 			log_backup("could not load staged local backup: " .. tostring(status or "no result"), true)
+			if type(on_failure) == "function" then on_failure(status or "NO_RESULT") end
 		end
 	end
 
@@ -578,6 +610,7 @@ function SavefileManager:restore_local_periodic_backup(entry, on_success)
 			self._local_restore_profile_directory = nil
 			self._local_restore_busy = nil
 			log_backup("could not start local backup load: " .. tostring(start_error), true)
+			if type(on_failure) == "function" then on_failure(start_error) end
 		end
 	elseif type(NewSave) == "userdata" then
 		local started, start_error = pcall(function()
@@ -595,6 +628,7 @@ function SavefileManager:restore_local_periodic_backup(entry, on_success)
 		self._local_restore_profile_directory = nil
 		self._local_restore_busy = nil
 		log_backup("no supported native save handler for local restore", true)
+		if type(on_failure) == "function" then on_failure("NO_SUPPORTED_SAVE_HANDLER") end
 	end
 end
 
@@ -688,47 +722,14 @@ local function register_backup_menu_callback()
 		return false
 	end
 	callback_handler.sblt_cus_save_backups_call = function()
-		if _G.LuaNetworking and _G.LuaNetworking:IsMultiplayer() then
-			managers.system_menu:show({
-				title = managers.localization:text("sblt_cus_backup_title"),
-				text = managers.localization:text("sblt_cus_forbid_in_lobby"),
-				button_list = {{text = managers.localization:text("dialog_ok")}}
-			})
-		else
-			managers.savefile:show_local_periodic_backup_menu()
+		if managers and managers.savefile and type(managers.savefile.show_save_manager) == "function" then
+			managers.savefile:show_save_manager()
 		end
 	end
 	return true
 end
 
-Hooks:Add("MenuManagerBuildCustomMenus", "SBLT_CUS.add_local_save_backup_menu", function(_, nodes)
-	if not register_backup_menu_callback() then
-		log_backup("MenuCallbackHandler is not ready; the local backup menu was skipped", true)
-		return
-	end
-	local node = nodes and nodes.options
-	if not node then
-		return
-	end
-	if node:item("sblt_cus_save_backups") then
-		return
-	end
-	local position = 1
-	for index, item in pairs(node._items) do
-		if item:name() == "edit_game_settings" then
-			position = index
-			break
-		end
-	end
-	local item = node:create_item({type = "CoreMenuItem.Item"}, {
-		name = "sblt_cus_save_backups",
-		text_id = "sblt_cus_save_backups",
-		help_id = "sblt_cus_save_backups_help",
-		callback = "sblt_cus_save_backups_call"
-	})
-	item.dirty_callback = callback(node, node, "item_dirty")
-	if node.callback_handler then
-		item:set_callback_handler(node.callback_handler)
-	end
-	table.insert(node._items, position, item)
+Hooks:Add("MenuManagerBuildCustomMenus", "SBLT_CUS.add_local_save_backup_menu", function()
+	-- Backups are integrated into the unified Save Manager node.
+	register_backup_menu_callback()
 end)
