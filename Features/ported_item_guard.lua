@@ -235,11 +235,12 @@ local function patch_inventory_rows(gui, category, rows)
 			if is_inert(item) then
 				local original = original_item(item)
 				local item_name = localize_item_name(item, category)
-				local incompatible_suffix = managers.localization:text("sblt_cus_incompatible_suffix")
+				local incompatible_suffix = category == "masks" and managers.localization:text("sblt_cus_incompatible_suffix") or nil
 				row.sblt_cus_incompatible = true
 				row.sblt_cus_incompatible_reason = item.sblt_cus_incompatible_reason or "unknown"
 				row.sblt_cus_incompatible_item_name = item_name
-				row.name_localized = item_name .. " " .. incompatible_suffix
+				-- Keep weapon titles clean; masks retain their existing suffix.
+				row.name_localized = incompatible_suffix and (item_name .. " " .. incompatible_suffix) or item_name
 				row.raw_name_localized = row.name_localized
 				row.custom_name_text = nil
 				row.custom_name_text_right = nil
@@ -255,6 +256,8 @@ local function patch_inventory_rows(gui, category, rows)
 				if category ~= "masks" then
 					row.sblt_cus_original_weapon_id = original.weapon_id
 					row.sblt_cus_restore_available = item.sblt_cus_incompatible_type == "weapon_parts"
+					-- BlackMarketGui prioritizes lock_text over reputation/DLC lock reasons.
+					row.lock_text = managers.localization:to_upper_text("sblt_cus_incompatible_item") .. "\n"
 
 					local icon_path
 					if type(original.weapon_id) == "string" and tweak_data.weapon[original.weapon_id] then
