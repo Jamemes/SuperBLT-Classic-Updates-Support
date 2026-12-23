@@ -126,53 +126,161 @@ function SavefileManager:ported_data_fix()
 		pattern = "textures"
 	}
 
-	local function weapon_is_compatible(item, category)
-		if type(item) ~= "table" or type(item.weapon_id) ~= "string" or type(item.factory_id) ~= "string" then
-			return false, "invalid_weapon_data"
+	local function inspect_weapon_compatibility(item, category)
+		local state = {
+			base_valid = false,
+			fully_compatible = false,
+			reason = "invalid_weapon_data",
+			incompatible_parts = {},
+			blueprint = {},
+			global_values = {}
+		}
+		if type(item) ~= "table" or type(item.weapon_id) ~= "string" then
+			return state
 		end
+
 		local weapon_tweak = tweak_data.weapon[item.weapon_id]
-		local factory_tweak = tweak_data.weapon.factory[item.factory_id]
 		if not weapon_tweak then
-			return false, "missing_weapon"
+			state.reason = "missing_weapon"
+			return state
 		end
-		if not factory_tweak then
-			return false, "missing_weapon_factory"
-		end
+
 		local expected_selection = category == "primaries" and 2 or category == "secondaries" and 1
 		if expected_selection and (not weapon_tweak.use_data or weapon_tweak.use_data.selection_index ~= expected_selection) then
-			return false, "invalid_weapon_category"
-		end
-		if type(item.blueprint) ~= "table" or #item.blueprint == 0 then
-			return false, "invalid_weapon_blueprint"
+			state.reason = "invalid_weapon_category"
+			return state
 		end
 		if not tweak_data.lootdrop.global_values[weapon_tweak.global_value or "normal"] then
-			return false, "invalid_weapon_global_value"
+			state.reason = "invalid_weapon_global_value"
+			return state
 		end
-		if managers.weapon_factory:get_factory_id_by_weapon_id(item.weapon_id) ~= item.factory_id then
-			return false, "weapon_factory_mismatch"
+
+		-- Always use the factory currently mapped to this weapon. A save from an
+		-- older build may contain a factory id that has since been renamed.
+		local factory_id = managers.weapon_factory:get_factory_id_by_weapon_id(item.weapon_id)
+		local factory_tweak = factory_id and tweak_data.weapon.factory[factory_id]
+		if not factory_tweak then
+			state.reason = "missing_weapon_factory"
+			return state
 		end
-		if item.cosmetics and (not item.cosmetics.id or not tweak_data.blackmarket.weapon_skins[item.cosmetics.id]) then
-			return false, "missing_weapon_cosmetic"
+		state.base_valid = true
+		state.reason = nil
+		state.factory_id = factory_id
+
+		local cosmetic = item.cosmetics
+		if cosmetic then
+			local skin = cosmetic.id and tweak_data.blackmarket.weapon_skins[cosmetic.id]
+			if not skin or skin.weapon_id ~= item.weapon_id then
+				cosmetic = nil
+				state.reason = "missing_weapon_cosmetic"
+			end
 		end
+		state.cosmetics = deep_clone(cosmetic)
+
+		if item.factory_id ~= factory_id then
+			state.reason = "weapon_factory_mismatch"
+		end
+
 		local allowed_parts = {}
 		for _, part_id in ipairs(factory_tweak.uses_parts or {}) do
 			allowed_parts[part_id] = true
 		end
-		for _, part_id in ipairs(item.blueprint) do
-			if type(part_id) ~= "string" or not tweak_data.weapon.factory.parts[part_id] then
-				return false, "missing_weapon_part"
-			end
-			if not allowed_parts[part_id] then
-				return false, "weapon_part_not_supported"
+
+		-- Start from the current factory's default blueprint. This keeps the
+		-- weapon's required barrel, receiver, stock and other base components.
+		local default_blueprint = deep_clone(managers.weapon_factory:get_default_blueprint_by_factory_id(factory_id) or {})
+		if type(default_blueprint) ~= "table" or #default_blueprint == 0 then
+			state.base_valid = false
+			state.reason = "invalid_weapon_blueprint"
+			return state
+		end
+		for _, part_id in ipairs(default_blueprint) do
+			if type(part_id) ~= "string" or not tweak_data.weapon.factory.parts[part_id] or not allowed_parts[part_id] then
+				state.base_valid = false
+				state.reason = "invalid_weapon_blueprint"
+				return state
 			end
 		end
-		local global_values = item.global_values or {}
-		for part_id, global_value in pairs(global_values) do
-			if not tweak_data.lootdrop.global_values[global_value or "normal"] then
-				return false, "invalid_weapon_part_global_value"
+		local safe_blueprint = deep_clone(default_blueprint)
+		local saved_global_values = type(item.global_values) == "table" and item.global_values or {}
+		local incompatible_lookup = {}
+
+		local function keep_incompatible_part(part_id, global_value, reason)
+			local key = tostring(part_id) .. ":" .. tostring(global_value)
+			if not incompatible_lookup[key] then
+				incompatible_lookup[key] = true
+				table.insert(state.incompatible_parts, {
+					id = part_id,
+					global_value = global_value or "normal",
+					reason = reason or "weapon_part_not_supported"
+				})
 			end
 		end
-		return true
+
+		local source_blueprint = type(item.blueprint) == "table" and item.blueprint or nil
+		if not source_blueprint or #source_blueprint == 0 then
+			state.reason = state.reason or "invalid_weapon_blueprint"
+		else
+			for _, part_id in ipairs(source_blueprint) do
+				local global_value = type(part_id) == "string" and saved_global_values[part_id] or nil
+				local part_reason
+				if type(part_id) ~= "string" then
+					part_reason = "invalid_weapon_blueprint"
+				elseif not tweak_data.weapon.factory.parts[part_id] then
+					part_reason = "missing_weapon_part"
+				elseif not allowed_parts[part_id] then
+					part_reason = "weapon_part_not_supported"
+				elseif global_value and not tweak_data.lootdrop.global_values[global_value] then
+					if not table.contains(default_blueprint, part_id) then
+						part_reason = "invalid_weapon_part_global_value"
+					end
+				elseif not table.contains(safe_blueprint, part_id) then
+					local before_blueprint = deep_clone(safe_blueprint)
+					local ok, changed = pcall(managers.weapon_factory.change_part_blueprint_only, managers.weapon_factory, factory_id, part_id, safe_blueprint, false)
+					if not ok or changed ~= true then
+						part_reason = "weapon_part_not_supported"
+					else
+						-- A later saved part can replace an earlier optional part.
+						-- Return any displaced non-default part instead of losing it.
+						for _, previous_part in ipairs(before_blueprint) do
+							if not table.contains(safe_blueprint, previous_part) and not table.contains(default_blueprint, previous_part) then
+								keep_incompatible_part(previous_part, saved_global_values[previous_part], "weapon_part_not_supported")
+							end
+						end
+					end
+				end
+				if part_reason then
+					keep_incompatible_part(part_id, global_value, part_reason)
+				end
+			end
+		end
+
+		-- Keep only global-value records for parts that survived in the safe
+		-- blueprint. Invalid value ids must never be passed to the inventory API.
+		for _, part_id in ipairs(safe_blueprint) do
+			local global_value = saved_global_values[part_id]
+			if global_value and tweak_data.lootdrop.global_values[global_value] then
+				state.global_values[part_id] = global_value
+			end
+		end
+		state.blueprint = safe_blueprint
+
+		if not source_blueprint or #source_blueprint == 0 then
+			state.reason = state.reason or "invalid_weapon_blueprint"
+		elseif #state.incompatible_parts > 0 then
+			state.reason = "weapon_parts"
+		end
+		if #state.incompatible_parts > 0 then
+			state.reason = "weapon_parts"
+		end
+		state.fully_compatible = state.reason == nil and #state.incompatible_parts == 0
+		state.restore_available = true
+		return state
+	end
+
+	local function weapon_is_compatible(item, category)
+		local state = inspect_weapon_compatibility(item, category)
+		return state.fully_compatible, state.reason
 	end
 
 	local function mask_is_compatible(item)
@@ -283,10 +391,30 @@ function SavefileManager:ported_data_fix()
 	local function make_incompatible_item(category, slot, item)
 		local original = type(item.sblt_cus_incompatible_data) == "table" and deep_clone(item.sblt_cus_incompatible_data) or deep_clone(item)
 		local proxy
+		local reason
 		if category == "masks" then
 			proxy = get_default_mask()
 		else
-			proxy = get_default_weapon(category)
+			local weapon_state = inspect_weapon_compatibility(original, category)
+			reason = weapon_state.reason
+			if weapon_state.base_valid then
+				-- Keep the real weapon and a valid current-version blueprint so
+				-- its own icon/model can be displayed safely in the inventory.
+				proxy = deep_clone(original)
+				proxy.factory_id = weapon_state.factory_id
+				proxy.blueprint = deep_clone(weapon_state.blueprint)
+				proxy.global_values = deep_clone(weapon_state.global_values)
+				proxy.cosmetics = deep_clone(weapon_state.cosmetics)
+				proxy.sblt_cus_incompatible_type = "weapon_parts"
+				proxy.sblt_cus_incompatible_parts = deep_clone(weapon_state.incompatible_parts)
+				proxy.sblt_cus_restore_available = true
+			else
+				-- Missing weapons/factories get one consistent, safe placeholder.
+				proxy = get_default_weapon(category)
+				if proxy then
+					proxy.sblt_cus_incompatible_type = "missing_weapon"
+				end
+			end
 		end
 		if not proxy then
 			return nil
@@ -294,11 +422,42 @@ function SavefileManager:ported_data_fix()
 		proxy.category = category
 		proxy.slot = slot
 		proxy.equipped = false
-		local _, reason = item_is_compatible(category, original)
 		proxy.sblt_cus_incompatible = true
 		proxy.sblt_cus_incompatible_data = original
 		proxy.sblt_cus_incompatible_reason = item.sblt_cus_incompatible_reason or reason or "unknown"
 		return proxy
+	end
+
+	-- When a weapon is restored, parts that are still absent from this build
+	-- remain attached to the crafted item as pending data. Return them to the
+	-- saved weapon-mod inventory automatically once a later build contains them.
+	local function add_weapon_mod_to_saved_inventory(part_data)
+		local part_id = type(part_data) == "table" and part_data.id
+		local global_value = type(part_data) == "table" and part_data.global_value or "normal"
+		if type(part_id) ~= "string" or not tweak_data.weapon.factory.parts[part_id] or not tweak_data.lootdrop.global_values[global_value] then
+			return false
+		end
+		blackmarket.inventory = type(blackmarket.inventory) == "table" and blackmarket.inventory or {}
+		blackmarket.inventory[global_value] = type(blackmarket.inventory[global_value]) == "table" and blackmarket.inventory[global_value] or {}
+		blackmarket.inventory[global_value].weapon_mods = type(blackmarket.inventory[global_value].weapon_mods) == "table" and blackmarket.inventory[global_value].weapon_mods or {}
+		blackmarket.inventory[global_value].weapon_mods[part_id] = (blackmarket.inventory[global_value].weapon_mods[part_id] or 0) + 1
+		return true
+	end
+
+	for _, category in ipairs({"primaries", "secondaries"}) do
+		for _, item in pairs(crafted_items[category]) do
+			local pending = type(item) == "table" and item.sblt_cus_pending_weapon_mods
+			if type(pending) == "table" then
+				for index = #pending, 1, -1 do
+					if add_weapon_mod_to_saved_inventory(pending[index]) then
+						table.remove(pending, index)
+					end
+				end
+				if #pending == 0 then
+					item.sblt_cus_pending_weapon_mods = nil
+				end
+			end
+		end
 	end
 
 	local function next_free_slot(category, start_slot)
