@@ -143,11 +143,12 @@ function SavefileManager:ported_data_fix()
 					end
 
 					local unlocked = weapon_state == true
+					local use_data = type(weapon_tweak.use_data) == "table" and weapon_tweak.use_data or nil
 					blackmarket.weapons[weapon_id] = {
 						owned = unlocked,
 						unlocked = unlocked,
 						factory_id = factory_id,
-						selection_index = weapon_tweak.use_data and weapon_tweak.use_data.selection_index,
+						selection_index = use_data and use_data.selection_index,
 						level = weapon_level,
 						skill_based = got_parent or (not is_default and weapon_level == 0 and not weapon_tweak.global_value)
 					}
