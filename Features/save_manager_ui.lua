@@ -175,6 +175,7 @@ function SavefileManager:_save_manager_close_startup_overlay()
 	self._save_manager_startup_overlay = nil
 	self._save_manager_startup_initialized = nil
 	self._save_manager_startup_opening = nil
+	self._save_manager_startup_node_requested = nil
 
 	local component_manager = managers and managers.menu_component
 	if component_manager and type(component_manager.close_open_sblt_cus_save_manager_gui) == "function" then
@@ -241,18 +242,19 @@ function SavefileManager:_save_manager_open_startup_overlay()
 					-- game state on menu_titlescreen. The save manager is opened as
 					-- its top node and blocks the title screen until progress loads.
 					menu:open_menu("menu_main")
-					self._save_manager_startup_root_menu_open = true
-					menu:input_enabled(true)
 					active = menu:active_menu()
 				end
 				if not active then
 					error("main menu did not create an active menu tree")
 				end
 
+				self._save_manager_startup_root_menu_open = true
+				menu:input_enabled(true)
 				local active_node = active.logic and active.logic:selected_node()
 				local node_is_open = active_node and active_node:parameters()
 					and active_node:parameters().name == SAVE_MANAGER_NODE
-				if not node_is_open then
+				if not node_is_open and not self._save_manager_startup_node_requested then
+					self._save_manager_startup_node_requested = true
 					menu:open_node(SAVE_MANAGER_NODE)
 				end
 			end)
