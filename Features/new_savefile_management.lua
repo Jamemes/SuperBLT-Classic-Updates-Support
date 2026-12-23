@@ -405,9 +405,10 @@ function SavefileManager:preserved_job_dialog(data)
 	})
 end
 
-function SavefileManager:_continue_without_loading_save()
-	-- Build a new save from the managers' current default state. Do not read
-	-- the broken progress file or any other existing save slot.
+function SavefileManager:_start_new_progress()
+	-- This is the same clear-progress path used by the first-run save-file
+	-- port dialog when no previous save exists. do_clear_progress() clears
+	-- the active progress state before the first clean save is written.
 	local new_data = {}
 	self:perform_save(new_data)
 	if new_data.UserManager then
@@ -415,10 +416,14 @@ function SavefileManager:_continue_without_loading_save()
 		new_data.UserManager[36] = 1.4
 	end
 	self:perform_load(new_data, "port_progress")
+end
 
-	-- The title-screen normally leaves itself after its save-load sequence.
-	-- This manual path completes that sequence itself, so leave the title
-	-- screen explicitly once the fresh progress has been initialized.
+function SavefileManager:_continue_without_loading_save()
+	-- Never read or reuse the failed save. Use the exact same initialization
+	-- routine as the first-run "clear progress" action.
+	self:_start_new_progress()
+
+	-- Complete the title-screen transition normally performed after loading.
 	local state_machine = rawget(_G, "game_state_machine")
 	if state_machine then
 		local state_ok, state_name = pcall(function()
@@ -442,7 +447,16 @@ function SavefileManager:_show_save_read_error_dialog(status, selected_slot)
 	local help_text = managers.localization:text(help_key)
 	local button_list = {}
 
-	-- Only display this action when there is at least one usable backup file.
+	-- Retry is always the first action and therefore the default focus.
+	table.insert(button_list, {
+		text = managers.localization:text("sblt_cus_try_again"),
+		callback_func = function()
+			self:_load(selected_slot)
+		end
+	})
+	table.insert(button_list, {text = " ", no_close = true})
+
+	-- Keep the remaining actions in the requested order.
 	if has_backups then
 		table.insert(button_list, {
 			text = managers.localization:text("sblt_cus_load_backup"),
@@ -472,7 +486,6 @@ function SavefileManager:_show_save_read_error_dialog(status, selected_slot)
 		})
 	end
 
-	-- This action starts a clean progress profile and does not load the broken save.
 	table.insert(button_list, {
 		text = managers.localization:text("sblt_cus_continue_fresh"),
 		callback_func = function()
@@ -489,16 +502,6 @@ function SavefileManager:_show_save_read_error_dialog(status, selected_slot)
 			end
 		end
 	})
-
-	-- Keep the retry action separated from the three main choices.
-	table.insert(button_list, {text = " ", no_close = true})
-	table.insert(button_list, {
-		text = managers.localization:text("sblt_cus_try_again"),
-		callback_func = function()
-			self:_load(selected_slot)
-		end
-	})
-
 	managers.system_menu:show({
 		title = managers.localization:text("sblt_cus_save_read_warning_title"),
 		text = error_text .. "\n\n" .. help_text,
@@ -696,13 +699,7 @@ function SavefileManager:port_confirm_dialog(result_data, slot)
 			if slot then
 				self:_load(slot)
 			else
-				local new_data = {}
-				self:perform_save(new_data)
-				if new_data.UserManager then
-					new_data.UserManager[10] = false
-					new_data.UserManager[36] = 1.4
-				end
-				self:perform_load(new_data, "port_progress")
+				self:_start_new_progress()
 			end
 		end
 	})
