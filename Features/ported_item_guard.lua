@@ -176,6 +176,53 @@ if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_inert_verif
 	end
 end
 
+local function get_compatible_weapon_icon_path(weapon_id, cosmetics)
+	if type(weapon_id) ~= "string" then
+		return nil
+	end
+
+	-- Some Classic Update builds do not expose this BlackMarketManager helper.
+	-- Use it only when present; otherwise reproduce the game's texture path
+	-- lookup directly from the weapon/skin tweak data.
+	local blackmarket = managers.blackmarket
+	if blackmarket and type(blackmarket.get_weapon_icon_path) == "function" then
+		local ok, texture, background = pcall(blackmarket.get_weapon_icon_path, blackmarket, weapon_id, cosmetics)
+		if ok and texture then
+			return texture, background
+		end
+	end
+
+	local use_cosmetics = type(cosmetics) == "table" and cosmetics.id and cosmetics.id ~= "nil"
+	local source = use_cosmetics and tweak_data.blackmarket.weapon_skins or tweak_data.weapon
+	local id = use_cosmetics and cosmetics.id or weapon_id
+	local path = use_cosmetics and "weapon_skins/" or "textures/pd2/blackmarket/icons/weapons/"
+	local entry = source and source[id]
+
+	if use_cosmetics and entry and entry.weapon_id ~= weapon_id then
+		return get_compatible_weapon_icon_path(weapon_id, nil)
+	end
+	if not entry then
+		return nil
+	end
+
+	local guis_catalog = "guis/"
+	local bundle_folder = entry.texture_bundle_folder
+	if bundle_folder then
+		guis_catalog = guis_catalog .. "dlcs/" .. tostring(bundle_folder) .. "/"
+	end
+	local texture_name = entry.texture_name or tostring(id)
+	local texture_path = guis_catalog .. path .. texture_name
+	local rarity_path
+
+	if use_cosmetics then
+		local rarity = entry.rarity or "common"
+		local rarity_data = tweak_data.economy and tweak_data.economy.rarities and tweak_data.economy.rarities[rarity]
+		rarity_path = rarity_data and rarity_data.bg_texture
+	end
+
+	return texture_path, rarity_path
+end
+
 local function patch_inventory_rows(gui, category, rows)
 	if type(rows) ~= "table" or not managers.blackmarket then
 		return
@@ -216,18 +263,17 @@ local function patch_inventory_rows(gui, category, rows)
 						if not skin or skin.weapon_id ~= original.weapon_id then
 							cosmetics = nil
 						end
-						local ok, texture, background = pcall(managers.blackmarket.get_weapon_icon_path, managers.blackmarket, original.weapon_id, cosmetics)
-						if ok and texture then
+						local texture, background = get_compatible_weapon_icon_path(original.weapon_id, cosmetics)
+						if texture then
 							icon_path = texture
 							row.bg_texture = background
 						end
 					end
-					-- All weapons absent from this build share the same known game
-					-- icon. Existing weapons retain their own texture and are dimmed
-					-- by the locked-row state above.
+
+					-- Only weapons absent from the current build use the generic
+					-- fallback. Existing weapons keep their own base-game/DLC icon.
 					if not icon_path then
-						local ok, texture = pcall(managers.blackmarket.get_weapon_icon_path, managers.blackmarket, "amcar", nil)
-						icon_path = ok and texture or "guis/textures/pd2/blackmarket/icons/weapons/amcar"
+						icon_path = "guis/textures/pd2/blackmarket/icons/weapons/amcar"
 						row.bg_texture = nil
 					end
 					row.bitmap_texture = icon_path
