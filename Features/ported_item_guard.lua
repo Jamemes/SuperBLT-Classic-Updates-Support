@@ -254,8 +254,11 @@ local function patch_inventory_rows(gui, category, rows)
 				row.dlc_locked = "sblt_cus_incompatible_item"
 				row.sblt_cus_incompatible_description = incompatible_reason_text(item, category)
 				if category ~= "masks" then
+					row.sblt_cus_existing_weapon = type(original.weapon_id) == "string" and tweak_data.weapon[original.weapon_id] ~= nil
 					-- The lock icon normally fades the entire weapon thumbnail to 35%.
 					-- Keep the weapon art fully opaque and white while retaining its lock badge.
+					row.bitmap_color = Color.white
+					row.bitmap_alpha = 1
 					row.bitmap_locked_color = Color.white
 					row.bitmap_locked_alpha = 1
 					row.bitmap_locked_blend_mode = "normal"
@@ -487,4 +490,52 @@ if BlackMarketGui and Hooks and not BlackMarketGui._sblt_cus_inert_description_i
 		end)
 	end
 	BlackMarketGui._sblt_cus_inert_description_installed = true
+end
+-- Weapon thumbnails are faded by BlackMarketGuiSlotItem:init after the row
+-- has been populated. Reapply the white/opaque override at the renderer itself
+-- so both immediate and asynchronous texture loads use the same appearance.
+if BlackMarketGuiSlotItem and Hooks and not BlackMarketGuiSlotItem._sblt_cus_white_incompatible_icon_installed then
+	local function force_white_weapon_icon(data)
+		if type(data) ~= "table" or data.sblt_cus_incompatible ~= true or data.sblt_cus_existing_weapon ~= true then
+			return false
+		end
+
+		data.bitmap_color = Color.white
+		data.bitmap_alpha = 1
+		data.bitmap_locked_color = Color.white
+		data.bitmap_locked_alpha = 1
+		data.bitmap_locked_blend_mode = "normal"
+		return true
+	end
+
+	if type(BlackMarketGuiSlotItem.init) == "function" then
+		Hooks:PreHook(BlackMarketGuiSlotItem, "init", "SBLT_CUS_White_Incompatible_Weapon_Icon_Data", function(self, main_panel, data)
+			force_white_weapon_icon(data)
+		end)
+
+		Hooks:PostHook(BlackMarketGuiSlotItem, "init", "SBLT_CUS_White_Incompatible_Weapon_Icon_Render", function(self)
+			if not self._data or not force_white_weapon_icon(self._data) then
+				return
+			end
+
+			if self._loading_texture then
+				self._post_load_color = Color.white
+				self._post_load_alpha = 1
+				self._post_load_blend_mode = "normal"
+			end
+
+			if alive(self._bitmap) then
+				self._bitmap:set_color(Color.white)
+				self._bitmap:set_alpha(1)
+				self._bitmap:set_blend_mode("normal")
+			end
+			if alive(self._akimbo_bitmap) then
+				self._akimbo_bitmap:set_color(Color.white)
+				self._akimbo_bitmap:set_alpha(1)
+				self._akimbo_bitmap:set_blend_mode("normal")
+			end
+		end)
+	end
+
+	BlackMarketGuiSlotItem._sblt_cus_white_incompatible_icon_installed = true
 end
