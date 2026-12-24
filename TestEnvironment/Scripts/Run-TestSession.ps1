@@ -47,17 +47,18 @@ if ($config.DeployMod -eq $true) {
     }
 
     $modsRoot = Join-Path (Split-Path -Parent $gameExe) "mods"
-    $fullDestination = [IO.Path]::GetFullPath($destination)
-    $fullModsRoot = [IO.Path]::GetFullPath($modsRoot)
-    if (-not $fullDestination.StartsWith($fullModsRoot, [StringComparison]::OrdinalIgnoreCase)) {
-        throw "ModDestinationPath must be inside the game's mods directory: $modsRoot"
+    $fullDestination = [IO.Path]::GetFullPath($destination).TrimEnd([IO.Path]::DirectorySeparatorChar)
+    $fullModsRoot = [IO.Path]::GetFullPath($modsRoot).TrimEnd([IO.Path]::DirectorySeparatorChar)
+    $allowedPrefix = $fullModsRoot + [IO.Path]::DirectorySeparatorChar
+    if (-not $fullDestination.StartsWith($allowedPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "ModDestinationPath must be a child directory of the game's mods directory: $modsRoot"
     }
 
     if (Test-Path -LiteralPath $fullDestination) {
         $backupName = "mod-backup-" + (Split-Path -Leaf $fullDestination)
         $backupPath = Join-Path $sessionDir $backupName
-        Move-Item -LiteralPath $fullDestination -Destination $backupPath
-        Write-Host "Existing mod backed up: $backupPath"
+        Copy-Item -LiteralPath $fullDestination -Destination $backupPath -Recurse -Force
+        Write-Host "Existing mod backed up (original left in place): $backupPath"
     }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $fullDestination) | Out-Null
     Copy-Item -LiteralPath $source -Destination $fullDestination -Recurse -Force
