@@ -562,6 +562,117 @@ function SavefileManager:ported_data_fix()
 	data.job_preserved = nil
 end
 
+
+-- Update 2 can store weapon registry entries as booleans, while later
+-- BlackMarketManager code expects a record with unlocked/level/skill_based.
+-- Normalize those entries on every load (not only during version migration).
+local function normalize_update2_weapon_registry(save_data)
+	local blackmarket_data = type(save_data) == "table" and save_data.blackmarket
+	local registry = type(blackmarket_data) == "table" and blackmarket_data.weapons
+	if type(registry) ~= "table" then
+		return
+	end
+
+	local archive = type(blackmarket_data.sblt_cus_update2_weapon_registry) == "table"
+		and blackmarket_data.sblt_cus_update2_weapon_registry or {}
+
+	local function make_record(weapon_id, saved_state)
+		if type(weapon_id) ~= "string" or type(saved_state) ~= "boolean" then
+			return nil
+		end
+
+		local weapon_tweak = tweak_data and tweak_data.weapon and tweak_data.weapon[weapon_id]
+		if type(weapon_tweak) ~= "table" then
+			return nil
+		end
+
+		local live_registry = managers and managers.blackmarket
+			and managers.blackmarket._global and managers.blackmarket._global.weapons
+		local live_record = type(live_registry) == "table" and live_registry[weapon_id]
+		local record = type(live_record) == "table" and deep_clone(live_record) or {}
+
+		local use_data = type(weapon_tweak.use_data) == "table" and weapon_tweak.use_data or nil
+		local factory_id = record.factory_id
+		if not factory_id and managers and managers.weapon_factory
+			and type(managers.weapon_factory.get_factory_id_by_weapon_id) == "function" then
+			local ok, value = pcall(managers.weapon_factory.get_factory_id_by_weapon_id, managers.weapon_factory, weapon_id)
+			if ok then
+				factory_id = value
+			end
+		end
+
+		record.owned = saved_state or record.owned == true
+		record.unlocked = saved_state
+		record.factory_id = record.factory_id or factory_id
+		record.selection_index = record.selection_index or (use_data and use_data.selection_index)
+		record.level = tonumber(record.level) or 0
+		record.skill_based = record.skill_based == true
+		record._sblt_cus_update2_legacy_weapon = true
+
+		return record
+	end
+
+	for weapon_id, state in pairs(registry) do
+		if type(state) == "boolean" then
+			local record = make_record(weapon_id, state)
+			if record then
+				registry[weapon_id] = record
+			else
+				archive[weapon_id] = state
+				registry[weapon_id] = nil
+			end
+		elseif type(state) ~= "table" then
+			archive[weapon_id] = state
+			registry[weapon_id] = nil
+		end
+	end
+
+	-- Keep unsupported entries intact. If a later build adds the weapon back,
+	-- the original boolean state can be converted and restored automatically.
+	for weapon_id, state in pairs(archive) do
+		if registry[weapon_id] == nil then
+			local record = make_record(weapon_id, state)
+			if record then
+				registry[weapon_id] = record
+				archive[weapon_id] = nil
+			end
+		end
+	end
+
+	blackmarket_data.sblt_cus_update2_weapon_registry =
+		next(archive) and archive or nil
+end
+
+local function finalize_update2_weapon_registry()
+	local blackmarket = managers and managers.blackmarket
+	local registry = blackmarket and blackmarket._global and blackmarket._global.weapons
+	if type(registry) ~= "table" then
+		return
+	end
+
+	for weapon_id, record in pairs(registry) do
+		if type(record) == "table" and record._sblt_cus_update2_legacy_weapon then
+			local weapon_tweak = tweak_data and tweak_data.weapon and tweak_data.weapon[weapon_id]
+			local is_default, weapon_level, got_parent = false, 0, false
+			if managers and managers.upgrades and type(managers.upgrades.get_value) == "function" then
+				local ok, default_value, level_value, parent_value =
+					pcall(managers.upgrades.get_value, managers.upgrades, weapon_id)
+				if ok then
+					is_default = default_value == true
+					weapon_level = tonumber(level_value) or 0
+					got_parent = parent_value == true
+				end
+			end
+
+			record.level = weapon_level
+			record.skill_based = got_parent or (not is_default and weapon_level == 0
+				and type(weapon_tweak) == "table" and not weapon_tweak.global_value)
+			record._sblt_cus_update2_legacy_weapon = nil
+		end
+	end
+end
+
+
 function SavefileManager:perform_load(cache, progress_port, allow_version_mismatch)
 	local matchmake_key = managers.network.matchmake._BUILD_SEARCH_INTEREST_KEY
 	if not progress_port then
@@ -626,6 +737,10 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 			self:ported_data_fix()
 		end
 
+		-- This is deliberately independent of inventory_version: old Update 2
+		-- saves can already carry the current marker but retain boolean entries.
+		normalize_update2_weapon_registry(data)
+
 		for _, class in pairs(managers_list) do
 			if managers[class] then
 				if type(managers[class].load) == "function" and class ~= "music" then
@@ -653,6 +768,10 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 				end
 			end
 		end
+
+		-- Upgrades are loaded after BlackMarketManager in managers_list, so
+		-- finalize migrated weapon progression data only after all managers load.
+		finalize_update2_weapon_registry()
 
 		if managers.menu_scene then
 			managers.menu_scene:on_blackmarket_reset()
