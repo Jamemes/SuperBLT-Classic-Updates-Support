@@ -263,6 +263,8 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 	end
 
 
+	Global.savefile_manager = Global.savefile_manager or {}
+
 	local initial_slot = tonumber(Global.save_slots.current_slot) or 1
 	local data = Global.save_slots[initial_slot]
 
