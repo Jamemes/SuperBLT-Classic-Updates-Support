@@ -214,3 +214,25 @@ if type(original_menu_manager_back) == "function" then
 		return original_menu_manager_back(self, ...)
 	end
 end
+
+-- Once the Save Manager is open, prevent other menu nodes from replacing it
+-- until a progress slot has actually been loaded. The pending startup phase
+-- is allowed to enter the main menu and open the manager itself.
+local original_menu_manager_open_node = MenuManager.open_node
+if type(original_menu_manager_open_node) == "function" then
+	function MenuManager:open_node(node_name, ...)
+		local save_manager = managers and managers.savefile
+		if save_manager
+			and not save_manager._save_manager_pending_startup
+			and node_name ~= "sblt_cus_save_manager"
+			and type(save_manager._save_manager_requires_slot_selection) == "function" then
+			local check_ok, required = pcall(save_manager._save_manager_requires_slot_selection, save_manager)
+			if check_ok and required then
+				save_manager:_save_manager_confirm_slot_selection_exit()
+				return
+			end
+		end
+
+		return original_menu_manager_open_node(self, node_name, ...)
+	end
+end
