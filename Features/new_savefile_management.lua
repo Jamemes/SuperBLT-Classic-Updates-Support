@@ -266,57 +266,73 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 	local initial_slot = tonumber(Global.save_slots.current_slot) or 1
 	local data = Global.save_slots[initial_slot]
 
-	-- On a normal boot, keep every logical save slot in memory and defer loading
-	-- profile managers until the player explicitly chooses a slot. The game
-	-- still needs progress_loaded=true to leave the title screen and build menu_main.
+	-- A normal boot should reuse a profile created for this matchmaking build.
+	-- Keep the previous active slot when it still matches; otherwise choose the
+	-- first matching logical slot in ascending order. Only require manual
+	-- selection when no slot contains the current matchmaking key.
 	if not progress_port and not self._local_restore_busy then
-		local version_matched = nil
-		for slot, slot_data in pairs(Global.save_slots) do
-			if type(slot_data) == "table" and slot_data.game_version and slot_data.game_version == matchmake_key then
-				version_matched = slot
-			end
-		end
+		local max_slots = tonumber(self.max_slots) or 10
+		local preferred_data = Global.save_slots[initial_slot]
+		local version_matched
 
-		local suggested_slot = tonumber(version_matched) or initial_slot
-		local saved_game_version = type(data) == "table" and data.game_version or nil
-		local version_mismatch = type(data) == "table" and saved_game_version ~= matchmake_key
-		local notice_title
-		local notice_text
-
-		if version_mismatch then
-			notice_title = managers.localization:text("sblt_cus_game_version_changed")
-			if version_matched then
-				notice_text = managers.localization:text("sblt_cus_game_version_slot_found", {
-					SLOT = tostring(version_matched)
-				})
-			else
-				notice_text = managers.localization:text("sblt_cus_game_version_slot_not_found")
-			end
+		if matchmake_key and type(preferred_data) == "table" and preferred_data.game_version == matchmake_key then
+			version_matched = initial_slot
 		else
-			notice_title = managers.localization:text("sblt_cus_select_progress_slot_title")
-			notice_text = managers.localization:text("sblt_cus_select_progress_slot_text")
+			for slot = 1, max_slots do
+				local slot_data = Global.save_slots[slot]
+				if matchmake_key and type(slot_data) == "table" and slot_data.game_version == matchmake_key then
+					version_matched = slot
+					break
+				end
+			end
 		end
 
-		Global.save_slots.current_slot = nil
-		Global.savefile_manager = Global.savefile_manager or {}
-		Global.savefile_manager.progress_loaded = true
-		self._save_manager_selection_required = true
-		self._save_manager_pending_startup = true
-		self._save_manager_target_slot = suggested_slot
-		self._save_manager_startup_notice = {
-			title = notice_title,
-			text = notice_text
-		}
+		if version_matched then
+			Global.save_slots.current_slot = version_matched
+			self._save_manager_selection_required = nil
+			self._save_manager_pending_startup = nil
+			self._save_manager_startup_opening = nil
+			self._save_manager_startup_open_requested = nil
+			self._save_manager_startup_notice = nil
+			self._save_manager_quit_dialog_open = nil
+			data = Global.save_slots[version_matched]
+		else
+			local saved_game_version = type(data) == "table" and data.game_version or nil
+			local version_mismatch = saved_game_version ~= matchmake_key
+			local notice_title
+			local notice_text
 
-		if type(self.show_save_manager) == "function" then
-			self:show_save_manager({
-				target_slot = suggested_slot,
-				startup_notice = self._save_manager_startup_notice,
-				defer_until_main_menu = true,
-				refresh = true
-			})
+			if version_mismatch then
+				notice_title = managers.localization:text("sblt_cus_game_version_changed")
+				notice_text = managers.localization:text("sblt_cus_game_version_slot_not_found")
+			else
+				notice_title = managers.localization:text("sblt_cus_select_progress_slot_title")
+				notice_text = managers.localization:text("sblt_cus_select_progress_slot_text")
+			end
+
+			-- No slot is made active on a mismatch. The manager will ask the
+			-- player to choose an existing profile or initialize an empty one.
+			Global.save_slots.current_slot = nil
+			Global.savefile_manager = Global.savefile_manager or {}
+			Global.savefile_manager.progress_loaded = true
+			self._save_manager_selection_required = true
+			self._save_manager_pending_startup = true
+			self._save_manager_target_slot = initial_slot
+			self._save_manager_startup_notice = {
+				title = notice_title,
+				text = notice_text
+			}
+
+			if type(self.show_save_manager) == "function" then
+				self:show_save_manager({
+					target_slot = initial_slot,
+					startup_notice = self._save_manager_startup_notice,
+					defer_until_main_menu = true,
+					refresh = true
+				})
+			end
+			return
 		end
-		return
 	end
 
 	data = Global.save_slots[Global.save_slots.current_slot]
