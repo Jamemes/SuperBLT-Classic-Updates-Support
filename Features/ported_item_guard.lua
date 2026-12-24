@@ -161,6 +161,31 @@ local function verify_inert_category(self, category)
 	return true
 end
 
+-- A few Classic Update save/load paths can pass a boolean placeholder
+-- into the game's concealment calculation. The original function expects a
+-- weapon data table and dereferences weapon.factory_id immediately.
+-- Ignore only non-table values; valid weapon records still use the game's
+-- original calculation unchanged.
+if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_weapon_concealment_guard_installed then
+	local original_concealment = Hooks:GetFunction(BlackMarketManager, "_calculate_weapon_concealment")
+	if type(original_concealment) == "function" then
+		Hooks:OverrideFunction(BlackMarketManager, "_calculate_weapon_concealment", function(self, weapon)
+			if type(weapon) ~= "table" then
+				if not BlackMarketManager._sblt_cus_weapon_concealment_warning_logged then
+					BlackMarketManager._sblt_cus_weapon_concealment_warning_logged = true
+					if Application and type(Application.error) == "function" then
+						Application:error("[SBLT CUS] Skipped weapon concealment calculation: expected weapon table, got", type(weapon))
+					end
+				end
+				return 0
+			end
+
+			return original_concealment(self, weapon)
+		end)
+		BlackMarketManager._sblt_cus_weapon_concealment_guard_installed = true
+	end
+end
+
 if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_inert_verify_installed then
 	local original_verify = Hooks:GetFunction(BlackMarketManager, "_verfify_equipped_category")
 	if type(original_verify) == "function" then
