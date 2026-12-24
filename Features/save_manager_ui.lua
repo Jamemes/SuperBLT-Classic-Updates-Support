@@ -181,8 +181,8 @@ function SavefileManager:_save_manager_try_open_startup()
 		return false
 	end
 
-	local active = menu_manager:active_menu()
-	if not active or not active.logic or type(active.logic.get_node) ~= "function" then
+	local active_ok, active = pcall(menu_manager.active_menu, menu_manager)
+	if not active_ok or not active or not active.logic or type(active.logic.get_node) ~= "function" then
 		return false
 	end
 
@@ -191,8 +191,16 @@ function SavefileManager:_save_manager_try_open_startup()
 		return false
 	end
 
-	local active_node = active.logic:selected_node()
-	local is_open = active_node and active_node:parameters() and active_node:parameters().name == SAVE_MANAGER_NODE
+	local active_node
+	if type(active.logic.selected_node) == "function" then
+		local selected_ok, selected = pcall(active.logic.selected_node, active.logic)
+		if selected_ok then active_node = selected end
+	end
+	local is_open = false
+	if active_node and type(active_node.parameters) == "function" then
+		local parameters_ok, parameters = pcall(active_node.parameters, active_node)
+		is_open = parameters_ok and parameters and parameters.name == SAVE_MANAGER_NODE or false
+	end
 	if not is_open then
 		self._save_manager_startup_opening = true
 		local opened, open_error = pcall(menu_manager.open_node, menu_manager, SAVE_MANAGER_NODE)
@@ -222,19 +230,19 @@ end
 -- The title screen has no active menu before the player presses a key.
 -- Retry after the main menu opens and while MenuSetup updates, instead of
 -- falling back to another system dialog when open_node is called too early.
-Hooks:Add("MenuManagerOnOpenMenu", "SBLT_CUS_SaveManager.OpenStartupManager", function()
+local function retry_startup_save_manager()
 	local save_manager = managers and managers.savefile
 	if save_manager and save_manager._save_manager_pending_startup then
-		save_manager:_save_manager_try_open_startup()
+		local ok, error_text = pcall(save_manager._save_manager_try_open_startup, save_manager)
+		if not ok and save_manager._save_manager_startup_last_error ~= tostring(error_text) then
+			save_manager._save_manager_startup_last_error = tostring(error_text)
+			log_manager("startup Save Manager retry failed: " .. tostring(error_text), true)
+		end
 	end
-end)
+end
 
-Hooks:Add("MenuUpdate", "SBLT_CUS_SaveManager.RetryStartupManager", function()
-	local save_manager = managers and managers.savefile
-	if save_manager and save_manager._save_manager_pending_startup then
-		save_manager:_save_manager_try_open_startup()
-	end
-end)
+Hooks:Add("MenuManagerOnOpenMenu", "SBLT_CUS_SaveManager.OpenStartupManager", retry_startup_save_manager)
+Hooks:Add("MenuUpdate", "SBLT_CUS_SaveManager.RetryStartupManager", retry_startup_save_manager)
 
 function SavefileManager:show_save_manager(options)
 	options = options or {}
