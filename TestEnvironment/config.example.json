@@ -1,0 +1,14 @@
+{
+  "GameExe": "C:\\Games\\PAYDAY 2\\PAYDAY2.exe",
+  "DeployMod": false,
+  "ModSourcePath": "",
+  "ModDestinationPath": "",
+  "SaveDirectory": "%LOCALAPPDATA%\\PAYDAY 2\\saves",
+  "LogPaths": [
+    "C:\\Games\\PAYDAY 2\\log.txt",
+    "C:\\Games\\PAYDAY 2\\crash.txt",
+    "C:\\Games\\PAYDAY 2\\crash.log",
+    "C:\\Games\\PAYDAY 2\\mods\\logs"
+  ],
+  "ExtraProcessArguments": []
+}
