@@ -283,6 +283,25 @@ if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_crafted_slo
 		end
 	end
 
+	-- check_will_have_free_slot() in the stock manager indexes weapon.unlocked,
+	-- weapon.level and weapon.skill_based. Some legacy saves contain boolean
+	-- values in _global.weapons, so normalize the registry before the stock
+	-- implementation runs. Valid stock entries are left unchanged.
+	local original_check_will_have_free_slot = Hooks:GetFunction(BlackMarketManager, "check_will_have_free_slot")
+	if type(original_check_will_have_free_slot) == "function" then
+		Hooks:OverrideFunction(BlackMarketManager, "check_will_have_free_slot", function(self, category, ...)
+			if type(self._global) ~= "table" then
+				self._global = {}
+			end
+			if type(self._global.weapons) ~= "table" then
+				self._global.weapons = {}
+			end
+
+			sanitize_weapon_registry(self._global.weapons)
+			return original_check_will_have_free_slot(self, category, ...)
+		end)
+	end
+
 	local original_blackmarket_load = Hooks:GetFunction(BlackMarketManager, "load")
 	if type(original_blackmarket_load) == "function" then
 		Hooks:PreHook(BlackMarketManager, "load", "SBLT_CUS_SanitizeLegacyBlackMarketBeforeLoad", function(self, data)
