@@ -88,50 +88,24 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 		layer = 200
 	})
 
-	-- Keep the native BACK [ESC] control inside the manager's own footer.
-	-- It remains the original MenuGuiComponentGeneric control, so both mouse
-	-- clicks and the engine's normal Esc navigation keep working.
+	-- Keep the native back control as a small text-only link below the panels.
+	-- The component remains interactive, but no footer or button background is drawn.
 	local back_button = self._panel:child("back_button")
 	local save_manager = manager()
-	if alive(back_button) and save_manager and type(save_manager._save_manager_requires_slot_selection) == "function" and save_manager:_save_manager_requires_slot_selection() then
-		back_button:set_text(utf8.to_upper(loc("sblt_cus_slot_selection_exit_button")))
-		self:make_fine_text(back_button)
-		back_button:set_right(self._panel:w())
-		back_button:set_bottom(self._panel:h())
-	end
 	if alive(back_button) then
-		local footer_padding_x = 12
-		local footer_padding_y = 6
-		local footer_width = back_button:w() + footer_padding_x * 2
-		local footer_height = back_button:h() + footer_padding_y * 2
-		local footer_x = self._panel:w() - footer_width - 10
-		local footer_y = self._panel:h() - footer_height - 8
-
-		self._back_button_footer = self._panel:panel({
-			name = "sblt_cus_save_manager_back_footer",
-			x = footer_x,
-			y = footer_y,
-			w = footer_width,
-			h = footer_height,
-			layer = 205
-		})
-		self._back_button_footer:rect({
-			color = UI.panel_alt,
-			alpha = 0.98,
-			layer = -1
-		})
-		self._back_button_footer:rect({
-			color = UI.border,
-			h = 2,
-			layer = 1
-		})
-
+		if save_manager and type(save_manager._save_manager_requires_slot_selection) == "function" and save_manager:_save_manager_requires_slot_selection() then
+			back_button:set_text(utf8.to_upper(loc("sblt_cus_slot_selection_exit_button")))
+		end
+		back_button:set_font_size(math.max(14, tweak_data.menu.pd2_small_font_size - 4))
+		self:make_fine_text(back_button)
+		back_button:set_color(UI.muted)
 		back_button:set_layer(210)
-		back_button:set_right(footer_x + footer_width - footer_padding_x)
-		back_button:set_bottom(footer_y + footer_height - footer_padding_y)
+		back_button:set_right(self._panel:w() - 12)
+		back_button:set_bottom(self._panel:h() - 5)
 	end
+
 	self._import_page = 1
-	self._backup_page = 1
+	self._backup_page_by_kind = {daily = 1, weekly = 1, monthly = 1}
 	self._actions = {}
 	self._hovered_action = nil
 	self:refresh()
@@ -188,8 +162,11 @@ function SaveManagerGui:_add_row(parent, title, subtitle, x, y, w, h, action, da
 		color = accent or UI.accent,
 		layer = 1
 	})
-	self:_add_text(row, "title", title, 10, 1, w - 18, math.floor(h * 0.55), tweak_data.menu.pd2_small_font_size, UI.text)
-	if subtitle and subtitle ~= "" then
+	local has_subtitle = subtitle and subtitle ~= ""
+	local title_y = has_subtitle and 1 or 0
+	local title_h = has_subtitle and math.floor(h * 0.55) or h
+	self:_add_text(row, "title", title, 10, title_y, w - 18, title_h, tweak_data.menu.pd2_small_font_size, UI.text)
+	if has_subtitle then
 		self:_add_text(row, "subtitle", subtitle, 10, math.floor(h * 0.48), w - 18, math.floor(h * 0.48), math.max(12, tweak_data.menu.pd2_small_font_size - 3), UI.muted)
 	end
 	if action then
@@ -204,14 +181,17 @@ function SaveManagerGui:_add_row(parent, title, subtitle, x, y, w, h, action, da
 	return row
 end
 
-function SaveManagerGui:_add_section(parent, title, x, y, w, h)
+function SaveManagerGui:_add_section(parent, title, x, y, w, h, description)
 	local panel = parent:panel({
 		x = x, y = y, w = w, h = h,
 		layer = 5
 	})
 	panel:rect({ color = UI.panel, alpha = 0.97, layer = -1 })
 	panel:rect({ color = UI.border, h = 2, layer = 1 })
-	self:_add_text(panel, "section_title", title, 10, 4, w - 20, 27, tweak_data.menu.pd2_small_font_size, UI.accent)
+	self:_add_text(panel, "section_title", title, 10, 3, w - 20, 23, tweak_data.menu.pd2_small_font_size, UI.accent)
+	if description and description ~= "" then
+		self:_add_text(panel, "section_description", description, 10, 25, w - 20, 19, math.max(12, tweak_data.menu.pd2_small_font_size - 3), UI.muted)
+	end
 	return panel
 end
 
@@ -356,23 +336,32 @@ function SaveManagerGui:refresh()
 	self:_add_button(slots_panel, loc("sblt_cus_save_manager_load_selected"), 8, content_h - 77, left_w - 16, 32, "load_slot", target_slot, Color("245247"))
 	self:_add_button(slots_panel, loc("sblt_cus_save_manager_start_fresh"), 8, content_h - 39, left_w - 16, 30, "fresh_slot", target_slot, Color("49353A"))
 
-	-- Import list and local backups share the right column.
+	-- Native save imports.
 	local right_gap = 10
 	local import_h = math.floor((content_h - right_gap) * 0.57)
 	local backup_h = content_h - import_h - right_gap
-	local imports_panel = self:_add_section(self._root, loc("sblt_cus_save_manager_import_header"), right_x, content_y, right_w, import_h)
+	local imports_panel = self:_add_section(
+		self._root,
+		loc("sblt_cus_save_manager_import_header"),
+		right_x,
+		content_y,
+		right_w,
+		import_h,
+		loc("sblt_cus_save_manager_import_help", {SLOT = tostring(target_slot)})
+	)
 	local import_slots = self:_get_source_slots()
-	local import_row_y = 38
-	local import_rows_h = import_h - 72
-	local import_row_count = math.max(1, math.floor(import_rows_h / 31))
+	local import_row_y = 51
+	local import_rows_h = import_h - 86
+	local import_row_height = 27
+	local import_row_count = math.max(1, math.floor(import_rows_h / (import_row_height + 3)))
 	local import_pages = math.max(1, math.ceil(#import_slots / import_row_count))
 	self._import_page = math.max(1, math.min(self._import_page or 1, import_pages))
 	if save_manager._save_manager_scan_loading then
-		self:_add_text(imports_panel, "import_scanning", loc("sblt_cus_save_manager_scanning"), 12, 43, right_w - 24, 34, tweak_data.menu.pd2_small_font_size, UI.muted)
+		self:_add_text(imports_panel, "import_scanning", loc("sblt_cus_save_manager_scanning"), 12, 52, right_w - 24, 34, tweak_data.menu.pd2_small_font_size, UI.muted)
 	elseif save_manager._save_manager_scan_error then
-		self:_add_text(imports_panel, "import_error", loc("sblt_cus_save_manager_scan_error") .. ": " .. tostring(save_manager._save_manager_scan_error), 12, 43, right_w - 24, 42, tweak_data.menu.pd2_small_font_size, UI.red)
+		self:_add_text(imports_panel, "import_error", loc("sblt_cus_save_manager_scan_error") .. ": " .. tostring(save_manager._save_manager_scan_error), 12, 52, right_w - 24, 42, tweak_data.menu.pd2_small_font_size, UI.red)
 	elseif #import_slots == 0 then
-		self:_add_text(imports_panel, "import_empty", loc("sblt_cus_save_manager_no_external"), 12, 43, right_w - 24, 34, tweak_data.menu.pd2_small_font_size, UI.muted)
+		self:_add_text(imports_panel, "import_empty", loc("sblt_cus_save_manager_no_external"), 12, 52, right_w - 24, 34, tweak_data.menu.pd2_small_font_size, UI.muted)
 	else
 		local first = (self._import_page - 1) * import_row_count + 1
 		local last = math.min(#import_slots, first + import_row_count - 1)
@@ -380,8 +369,7 @@ function SaveManagerGui:refresh()
 			local source_slot = import_slots[index]
 			local source_label = external_slot_names[source_slot] or loc("sblt_cus_save_manager_external")
 			local title = string.format("save%03d.sav  -  %s", source_slot, source_label)
-			local subtitle = loc("sblt_cus_save_manager_import_help", {SLOT = tostring(target_slot)})
-			self:_add_row(imports_panel, title, subtitle, 8, import_row_y + (index - first) * 31, right_w - 16, 29, "import", source_slot, UI.blue)
+			self:_add_row(imports_panel, title, nil, 8, import_row_y + (index - first) * (import_row_height + 3), right_w - 16, import_row_height, "import", source_slot, UI.blue)
 		end
 	end
 	if import_pages > 1 then
@@ -390,33 +378,112 @@ function SaveManagerGui:refresh()
 		self:_add_button(imports_panel, ">", right_w - 32, import_h - 29, 24, 23, "page_import", 1)
 	end
 
-	local backups_panel = self:_add_section(self._root, loc("sblt_cus_save_manager_backups_header"), right_x, content_y + import_h + right_gap, right_w, backup_h)
-	local backups, backup_error = self:_get_backups()
-	save_manager._save_manager_backup_entries = backups
-	local backup_row_y = 38
-	local backup_rows_h = backup_h - 72
-	local backup_row_count = math.max(1, math.floor(backup_rows_h / 31))
-	local backup_pages = math.max(1, math.ceil(#backups / backup_row_count))
-	self._backup_page = math.max(1, math.min(self._backup_page or 1, backup_pages))
-	if #backups == 0 then
-		local empty_text = loc("sblt_cus_save_manager_no_backups")
-		if backup_error then empty_text = empty_text .. "  " .. tostring(backup_error) end
-		self:_add_text(backups_panel, "backup_empty", empty_text, 12, 43, right_w - 24, 34, tweak_data.menu.pd2_small_font_size, UI.muted)
-	else
-		local first = (self._backup_page - 1) * backup_row_count + 1
-		local last = math.min(#backups, first + backup_row_count - 1)
-		for index = first, last do
-			local entry = backups[index]
-			local kind = loc("sblt_cus_backup_" .. tostring(entry.kind))
-			local title = string.format("%s  -  %s  -  %s", kind, tostring(entry.key), format_size(entry.size))
-			local subtitle = loc("sblt_cus_save_manager_backup_help")
-			self:_add_row(backups_panel, title, subtitle, 8, backup_row_y + (index - first) * 31, right_w - 16, 29, "restore_backup", index, UI.warning)
+	-- Local backups are grouped into independent Daily, Weekly and Monthly columns.
+	local backups_panel = self:_add_section(
+		self._root,
+		loc("sblt_cus_save_manager_backups_header"),
+		right_x,
+		content_y + import_h + right_gap,
+		right_w,
+		backup_h,
+		loc("sblt_cus_save_manager_backups_help")
+	)
+	local all_backups, backup_error = self:_get_backups()
+	local backup_groups = {daily = {}, weekly = {}, monthly = {}}
+	for _, entry in ipairs(all_backups) do
+		local group = backup_groups[entry.kind]
+		if group then
+			table.insert(group, entry)
 		end
 	end
-	if backup_pages > 1 then
-		self:_add_button(backups_panel, "<", right_w - 104, backup_h - 29, 38, 23, "page_backup", -1)
-		self:_add_text(backups_panel, "backup_page", string.format("%d / %d", self._backup_page, backup_pages), right_w - 64, backup_h - 29, 28, 23, tweak_data.menu.pd2_small_font_size, UI.muted, "center")
-		self:_add_button(backups_panel, ">", right_w - 32, backup_h - 29, 24, 23, "page_backup", 1)
+
+	local backup_kinds = {"daily", "weekly", "monthly"}
+	local backup_flat = {}
+	local backup_indices = {daily = {}, weekly = {}, monthly = {}}
+	for _, kind in ipairs(backup_kinds) do
+		local group = backup_groups[kind]
+		-- Keys are zero-padded ISO dates/weeks/months, so descending string
+		-- order is chronological with the newest backup at the top.
+		table.sort(group, function(a, b)
+			return tostring(a.key) > tostring(b.key)
+		end)
+		for _, entry in ipairs(group) do
+			table.insert(backup_flat, entry)
+			backup_indices[kind][#backup_indices[kind] + 1] = #backup_flat
+		end
+	end
+	save_manager._save_manager_backup_entries = backup_flat
+
+	local column_gap = 8
+	local column_width = math.floor((right_w - column_gap * 2) / 3)
+	local column_header_y = 49
+	local backup_row_y = 73
+	local backup_row_height = 24
+	local pager_y = backup_h - 28
+	local backup_rows_h = math.max(backup_row_height, pager_y - backup_row_y - 5)
+	local backup_row_count = math.max(1, math.floor(backup_rows_h / (backup_row_height + 3)))
+
+	for column_index, kind in ipairs(backup_kinds) do
+		local column_x = (column_index - 1) * (column_width + column_gap) + 6
+		if column_index > 1 then
+			backups_panel:rect({
+				x = column_x - math.floor(column_gap / 2),
+				y = 49,
+				w = 1,
+				h = backup_h - 58,
+				color = UI.border,
+				layer = 2
+			})
+		end
+		self:_add_text(
+			backups_panel,
+			"backup_group_" .. kind,
+			loc("sblt_cus_save_manager_backup_" .. kind),
+			column_x,
+			column_header_y,
+			column_width - 4,
+			20,
+			tweak_data.menu.pd2_small_font_size,
+			UI.warning
+		)
+
+		local group = backup_groups[kind]
+		local page = math.max(1, tonumber(self._backup_page_by_kind[kind]) or 1)
+		local page_count = math.max(1, math.ceil(#group / backup_row_count))
+		page = math.min(page, page_count)
+		self._backup_page_by_kind[kind] = page
+
+		if #group == 0 then
+			local empty_text = loc("sblt_cus_save_manager_no_backups")
+			if backup_error then empty_text = empty_text .. " " .. tostring(backup_error) end
+			self:_add_text(backups_panel, "backup_empty_" .. kind, empty_text, column_x, backup_row_y, column_width - 10, 36, math.max(12, tweak_data.menu.pd2_small_font_size - 3), UI.muted, "left", true)
+		else
+			local first = (page - 1) * backup_row_count + 1
+			local last = math.min(#group, first + backup_row_count - 1)
+			for index = first, last do
+				local entry = group[index]
+				local title = string.format("%s  -  %s", tostring(entry.key), format_size(entry.size))
+				self:_add_row(
+					backups_panel,
+					title,
+					nil,
+					column_x,
+					backup_row_y + (index - first) * (backup_row_height + 3),
+					column_width - 10,
+					backup_row_height,
+					"restore_backup",
+					backup_indices[kind][index],
+					UI.warning
+				)
+			end
+		end
+
+		if page_count > 1 then
+			local pager_x = column_x + column_width - 74
+			self:_add_button(backups_panel, "<", pager_x, pager_y, 23, 21, "page_backup", {kind = kind, delta = -1})
+			self:_add_text(backups_panel, "backup_page_" .. kind, string.format("%d/%d", page, page_count), pager_x + 25, pager_y, 25, 21, math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted, "center")
+			self:_add_button(backups_panel, ">", pager_x + 51, pager_y, 23, 21, "page_backup", {kind = kind, delta = 1})
+		end
 	end
 end
 
@@ -457,8 +524,10 @@ function SaveManagerGui:_handle_action(action)
 		self._import_page = math.max(1, self._import_page + tonumber(data))
 		self:refresh()
 	elseif action.action == "page_backup" then
-		self._backup_page = math.max(1, self._backup_page + tonumber(data))
-		self:refresh()
+		if type(data) == "table" and self._backup_page_by_kind[data.kind] then
+			self._backup_page_by_kind[data.kind] = math.max(1, self._backup_page_by_kind[data.kind] + (tonumber(data.delta) or 0))
+			self:refresh()
+		end
 	end
 end
 
@@ -536,13 +605,19 @@ function SaveManagerGui:_scroll_list(direction, x, y)
 	local content_h = math.max(150, height - content_y - margin - 44)
 	local left_w = math.floor((width - margin * 2 - gap) * 0.39)
 	local right_x = margin + left_w + gap
+	local right_w = width - right_x - margin
 	local import_h = math.floor((content_h - 10) * 0.57)
 	local backup_y = content_y + import_h + 10
 
 	if x < right_x then
 		return
 	elseif y >= backup_y then
-		self._backup_page = math.max(1, self._backup_page + direction)
+		local column_gap = 8
+		local column_width = math.floor((right_w - column_gap * 2) / 3)
+		local column_index = math.floor((x - right_x) / (column_width + column_gap)) + 1
+		local kinds = {"daily", "weekly", "monthly"}
+		local kind = kinds[math.max(1, math.min(3, column_index))]
+		self._backup_page_by_kind[kind] = math.max(1, (self._backup_page_by_kind[kind] or 1) + direction)
 	else
 		self._import_page = math.max(1, self._import_page + direction)
 	end
