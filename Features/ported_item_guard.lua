@@ -176,6 +176,41 @@ if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_inert_verif
 	end
 end
 
+
+-- Update 2 can return a boolean from get_crafted_category_slot().
+-- The stock get_weapon_name_by_category_slot() only checks truthiness and
+-- then indexes the value, which crashes on true/false. Replace that caller
+-- itself rather than relying on the accessor being hooked.
+if BlackMarketManager and Hooks and not BlackMarketManager._sblt_cus_weapon_name_guard_installed then
+	local original_get_weapon_name = Hooks:GetFunction(BlackMarketManager, "get_weapon_name_by_category_slot")
+	if type(original_get_weapon_name) == "function" then
+		Hooks:OverrideFunction(BlackMarketManager, "get_weapon_name_by_category_slot", function(self, category, slot)
+			local crafted_slot
+			if type(self.get_crafted_category_slot) == "function" then
+				local ok, value = pcall(self.get_crafted_category_slot, self, category, slot)
+				if ok then
+					crafted_slot = value
+				end
+			end
+			if type(crafted_slot) ~= "table" then
+				return ""
+			end
+			if type(crafted_slot.custom_name) == "string" and crafted_slot.custom_name ~= "" then
+				return "\"" .. crafted_slot.custom_name .. "\""
+			end
+			if type(crafted_slot.factory_id) == "string" and managers.weapon_factory then
+				local ok, name = pcall(managers.weapon_factory.get_weapon_name_by_factory_id, managers.weapon_factory, crafted_slot.factory_id)
+				if ok and type(name) == "string" then
+					return name
+				end
+			end
+			return ""
+		end)
+		BlackMarketManager._sblt_cus_weapon_name_guard_installed = true
+	end
+end
+
+
 local function get_compatible_weapon_icon_path(weapon_id, cosmetics)
 	if type(weapon_id) ~= "string" then
 		return nil
