@@ -298,14 +298,21 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 			mismatch_text = managers.localization:text("sblt_cus_game_version_slot_not_found")
 		end
 
-		-- Open the manager only after the Different game version dialog closes.
-		message_dialog(
-			managers.localization:text("sblt_cus_game_version_changed"),
-			mismatch_text,
-			function()
-				self:change_slot(suggested_slot)
-			end
-		)
+		-- Replace the blocking Different game version dialog with a notice inside
+		-- the Save Manager. Opening is deferred until the main menu is ready.
+		self._save_manager_startup_notice = {
+			title = managers.localization:text("sblt_cus_game_version_changed"),
+			text = mismatch_text
+		}
+		self._save_manager_pending_startup = true
+		if type(self.show_save_manager) == "function" then
+			self:show_save_manager({
+				target_slot = suggested_slot,
+				startup_notice = self._save_manager_startup_notice,
+				defer_until_main_menu = true,
+				refresh = true
+			})
+		end
 		return
 	end
 

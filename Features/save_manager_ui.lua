@@ -167,6 +167,71 @@ function SavefileManager:_save_manager_open_fallback()
 	})
 end
 
+function SavefileManager:_save_manager_try_open_startup()
+	if not self._save_manager_pending_startup or self._save_manager_startup_opening then
+		return false
+	end
+
+	local menu_manager = managers and managers.menu
+	if not menu_manager or type(menu_manager.active_menu) ~= "function" or type(menu_manager.open_node) ~= "function" then
+		return false
+	end
+
+	local active = menu_manager:active_menu()
+	if not active or not active.logic or type(active.logic.get_node) ~= "function" then
+		return false
+	end
+
+	local node_ok, node = pcall(active.logic.get_node, active.logic, SAVE_MANAGER_NODE)
+	if not node_ok or not node then
+		return false
+	end
+
+	local active_node = active.logic:selected_node()
+	local is_open = active_node and active_node:parameters() and active_node:parameters().name == SAVE_MANAGER_NODE
+	if not is_open then
+		self._save_manager_startup_opening = true
+		local opened, open_error = pcall(menu_manager.open_node, menu_manager, SAVE_MANAGER_NODE)
+		self._save_manager_startup_opening = nil
+		if not opened then
+			if self._save_manager_startup_last_error ~= tostring(open_error) then
+				self._save_manager_startup_last_error = tostring(open_error)
+				log_manager("waiting to open startup Save Manager: " .. tostring(open_error), true)
+			end
+			return false
+		end
+	end
+
+	self._save_manager_pending_startup = nil
+	self._save_manager_startup_last_error = nil
+	self:_save_manager_refresh()
+	log_manager("opened startup Save Manager")
+	return true
+end
+
+function SavefileManager:_save_manager_clear_startup_notice()
+	self._save_manager_startup_notice = nil
+	self._save_manager_pending_startup = nil
+	self:_save_manager_refresh()
+end
+
+-- The title screen has no active menu before the player presses a key.
+-- Retry after the main menu opens and while MenuSetup updates, instead of
+-- falling back to another system dialog when open_node is called too early.
+Hooks:Add("MenuManagerOnOpenMenu", "SBLT_CUS_SaveManager.OpenStartupManager", function()
+	local save_manager = managers and managers.savefile
+	if save_manager and save_manager._save_manager_pending_startup then
+		save_manager:_save_manager_try_open_startup()
+	end
+end)
+
+Hooks:Add("MenuUpdate", "SBLT_CUS_SaveManager.RetryStartupManager", function()
+	local save_manager = managers and managers.savefile
+	if save_manager and save_manager._save_manager_pending_startup then
+		save_manager:_save_manager_try_open_startup()
+	end
+end)
+
 function SavefileManager:show_save_manager(options)
 	options = options or {}
 	if _G.LuaNetworking and _G.LuaNetworking:IsMultiplayer() then
@@ -181,6 +246,12 @@ function SavefileManager:show_save_manager(options)
 	if options.target_slot then
 		self._save_manager_target_slot = tonumber(options.target_slot)
 	end
+	if options.startup_notice then
+		self._save_manager_startup_notice = options.startup_notice
+	end
+	if options.defer_until_main_menu then
+		self._save_manager_pending_startup = true
+	end
 	if options.error_status then
 		self._save_manager_error_status = tostring(options.error_status)
 		self._save_manager_retry_slot = options.retry_slot
@@ -193,6 +264,11 @@ function SavefileManager:show_save_manager(options)
 
 	if options.refresh or not self._save_manager_sources then
 		self:_save_manager_scan_sources()
+	end
+
+	if self._save_manager_pending_startup then
+		self:_save_manager_try_open_startup()
+		return
 	end
 
 	local ok, error_text = pcall(function()
@@ -313,6 +389,9 @@ function SavefileManager:_save_manager_activate_slot(target_slot, allow_version_
 	self._save_manager_target_slot = target_slot
 	self._save_manager_error_status = nil
 	self._save_manager_retry_slot = nil
+	if Global.savefile_manager and Global.savefile_manager.progress_loaded and Global.save_slots and Global.save_slots.current_slot == target_slot then
+		self._save_manager_startup_notice = nil
+	end
 	self:show_save_manager({target_slot = target_slot})
 end
 
@@ -329,6 +408,7 @@ function SavefileManager:_save_manager_load_selected_slot(target_slot)
 					text = loc("dialog_yes"),
 					callback_func = function()
 						self:_start_new_progress(target_slot, true)
+						self._save_manager_startup_notice = nil
 						self._save_manager_target_slot = target_slot
 						self._save_manager_error_status = nil
 						self._save_manager_retry_slot = nil
@@ -391,6 +471,7 @@ function SavefileManager:_save_manager_start_fresh(target_slot)
 				text = loc("dialog_yes"),
 				callback_func = function()
 					self:_start_new_progress(target_slot, true)
+					self._save_manager_startup_notice = nil
 					self._save_manager_target_slot = target_slot
 					self._save_manager_error_status = nil
 					self._save_manager_retry_slot = nil

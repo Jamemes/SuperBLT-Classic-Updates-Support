@@ -130,7 +130,7 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 	self:refresh()
 end
 
-function SaveManagerGui:_add_text(parent, name, value, x, y, w, h, size, color, align)
+function SaveManagerGui:_add_text(parent, name, value, x, y, w, h, size, color, align, word_wrap)
 	return parent:text({
 		name = name,
 		text = tostring(value or ""),
@@ -140,7 +140,7 @@ function SaveManagerGui:_add_text(parent, name, value, x, y, w, h, size, color, 
 		color = color or UI.text,
 		align = align or "left",
 		vertical = "center",
-		word_wrap = false,
+		word_wrap = word_wrap == true,
 		layer = 5
 	})
 end
@@ -258,8 +258,9 @@ function SaveManagerGui:refresh()
 	local margin = 10
 	local gap = 12
 	local header_h = 58
+	local notice_h = save_manager._save_manager_startup_notice and 66 or 0
 	local error_h = save_manager._save_manager_error_status and 58 or 0
-	local content_y = header_h + error_h + (error_h > 0 and 8 or 0) + 6
+	local content_y = header_h + notice_h + error_h + (error_h > 0 and 8 or 0) + 6
 	local content_h = math.max(150, height - content_y - margin - 44)
 	local left_w = math.floor((width - margin * 2 - gap) * 0.39)
 	local right_x = margin + left_w + gap
@@ -276,9 +277,26 @@ function SaveManagerGui:refresh()
 	self:_add_text(header, "active_summary", active_summary, 12, 29, width - 250, 22, tweak_data.menu.pd2_small_font_size, UI.muted)
 	self:_add_button(header, loc("sblt_cus_save_manager_refresh"), width - 224, 12, 212, 34, "refresh", nil, Color("245247"))
 
+	-- Startup game-version notice replaces the old blocking system dialog.
+	local startup_notice = save_manager._save_manager_startup_notice
+	if startup_notice then
+		local notice = self._root:panel({
+			name = "startup_game_version_notice",
+			x = margin,
+			y = header_h,
+			w = width - margin * 2,
+			h = notice_h,
+			layer = 205
+		})
+		notice:rect({ color = Color("263544"), alpha = 0.98, layer = -1 })
+		notice:rect({ color = UI.warning, w = 3, layer = 1 })
+		self:_add_text(notice, "startup_notice_title", startup_notice.title, 12, 2, notice:w() - 24, 22, tweak_data.menu.pd2_small_font_size, UI.warning)
+		self:_add_text(notice, "startup_notice_text", startup_notice.text, 12, 25, notice:w() - 24, 38, math.max(12, tweak_data.menu.pd2_small_font_size - 2), UI.text, "left", true)
+	end
+
 	-- Error banner
 	if error_h > 0 then
-		local banner = self._root:panel({ name = "error_banner", x = margin, y = header_h, w = width - margin * 2, h = error_h, layer = 205 })
+		local banner = self._root:panel({ name = "error_banner", x = margin, y = header_h + notice_h, w = width - margin * 2, h = error_h, layer = 205 })
 		banner:rect({ color = Color("3C292D"), alpha = 0.98, layer = -1 })
 		banner:rect({ color = UI.red, w = 3, layer = 1 })
 		self:_add_text(banner, "error_title", loc("sblt_cus_save_manager_error_status", {
@@ -492,8 +510,9 @@ function SaveManagerGui:_scroll_list(direction, x, y)
 	local gap = 12
 	local header_h = 58
 	local save_manager = manager()
+	local notice_h = save_manager._save_manager_startup_notice and 66 or 0
 	local error_h = save_manager._save_manager_error_status and 58 or 0
-	local content_y = header_h + error_h + (error_h > 0 and 8 or 0) + 6
+	local content_y = header_h + notice_h + error_h + (error_h > 0 and 8 or 0) + 6
 	local content_h = math.max(150, height - content_y - margin - 44)
 	local left_w = math.floor((width - margin * 2 - gap) * 0.39)
 	local right_x = margin + left_w + gap
@@ -520,7 +539,7 @@ end
 
 -- CoreMenuData loads this node into both the main menu and pause menu trees.
 Hooks:Add("CoreMenuData.LoadDataMenu", "SBLT_CUS_SaveManager.LoadDataMenu", function(menu_id, menu)
-	if menu_id == "start_menu" or menu_id == "pause_menu" then
+	if menu_id == "start_menu" or menu_id == "menu_main" or menu_id == "pause_menu" then
 		table.insert(menu, {
 			["_meta"] = "node",
 			["name"] = SAVE_MANAGER_NODE,
