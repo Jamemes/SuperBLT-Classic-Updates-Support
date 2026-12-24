@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<mod>
+	<assets base_path="assets/">
+		<group name="guis/dlcs/cee/textures/pd2/crime_spree/">
+			   <file :name="boosts_atlas.texture"/>
+		</group>
+		<group name="guis/textures/pd2/">
+			   <file :name="ad_spot.texture"/>
+		</group>
+	</assets>
+</mod>
