@@ -315,6 +315,7 @@ function SavefileManager:_save_manager_import(source_slot, target_slot)
 					Global.savefile_manager.progress_loaded = true
 					self._save_manager_target_slot = target_slot
 					self:_load(source_slot, function()
+						self._save_manager_startup_notice = nil
 						self._save_manager_error_status = nil
 						self._save_manager_retry_slot = nil
 						self._save_manager_error_detail = nil
@@ -346,6 +347,7 @@ function SavefileManager:_save_manager_restore_backup(entry, target_slot)
 				text = loc("dialog_yes"),
 				callback_func = function()
 					self:restore_local_periodic_backup(entry, function()
+						self._save_manager_startup_notice = nil
 						self._save_manager_error_status = nil
 						self._save_manager_retry_slot = nil
 						self._save_manager_error_detail = nil
