@@ -172,6 +172,10 @@ function SavefileManager:_save_manager_try_open_startup()
 		return false
 	end
 
+	if not self._save_manager_sources and not self._save_manager_scan_loading and type(self._save_manager_scan_sources) == "function" then
+		self:_save_manager_scan_sources()
+	end
+
 	local menu_manager = managers and managers.menu
 	if not menu_manager or type(menu_manager.active_menu) ~= "function" or type(menu_manager.open_node) ~= "function" then
 		return false
