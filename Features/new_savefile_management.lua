@@ -601,7 +601,7 @@ local function normalize_update2_weapon_registry(save_data)
 			end
 		end
 
-		record.owned = saved_state or record.owned == true
+		record.owned = saved_state
 		record.unlocked = saved_state
 		record.factory_id = record.factory_id or factory_id
 		record.selection_index = record.selection_index or (use_data and use_data.selection_index)
