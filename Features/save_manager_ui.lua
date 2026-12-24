@@ -486,6 +486,7 @@ function SavefileManager:_save_manager_refresh_sources()
 end
 
 function SavefileManager:_save_manager_import(source_slot, target_slot)
+	local close_after_load = self:_save_manager_requires_slot_selection()
 	local source_name = string.format("save%03d.sav", source_slot)
 	managers.system_menu:show({
 		title = loc("sblt_cus_save_manager_import_title"),
@@ -508,7 +509,7 @@ function SavefileManager:_save_manager_import(source_slot, target_slot)
 						self._save_manager_error_status = nil
 						self._save_manager_retry_slot = nil
 						self._save_manager_error_detail = nil
-						self:show_save_manager({target_slot = target_slot, refresh = true})
+						self:_save_manager_finish_slot_selection(target_slot, close_after_load)
 					end)
 				end
 			},
@@ -524,6 +525,7 @@ function SavefileManager:_save_manager_import(source_slot, target_slot)
 end
 
 function SavefileManager:_save_manager_restore_backup(entry, target_slot)
+	local close_after_load = self:_save_manager_requires_slot_selection()
 	managers.system_menu:show({
 		title = loc("sblt_cus_save_manager_backup_title"),
 		text = loc("sblt_cus_save_manager_backup_confirm", {
@@ -541,7 +543,7 @@ function SavefileManager:_save_manager_restore_backup(entry, target_slot)
 						self._save_manager_retry_slot = nil
 						self._save_manager_error_detail = nil
 						self._save_manager_target_slot = Global.save_slots and Global.save_slots.current_slot or target_slot
-						self:show_save_manager({target_slot = self._save_manager_target_slot, refresh = true})
+						self:_save_manager_finish_slot_selection(self._save_manager_target_slot, close_after_load)
 					end, function(reason)
 						self:show_save_manager({
 							target_slot = target_slot,
@@ -564,6 +566,7 @@ function SavefileManager:_save_manager_restore_backup(entry, target_slot)
 end
 
 function SavefileManager:_save_manager_activate_slot(target_slot, allow_version_mismatch)
+	local close_after_load = self:_save_manager_requires_slot_selection()
 	local ok, error_text = pcall(function()
 		if Global.save_slots.current_slot ~= target_slot or not Global.savefile_manager.progress_loaded then
 			self:perform_slot_change(target_slot, allow_version_mismatch == true)
@@ -577,16 +580,12 @@ function SavefileManager:_save_manager_activate_slot(target_slot, allow_version_
 		})
 		return
 	end
-	self._save_manager_target_slot = target_slot
-	self._save_manager_error_status = nil
-	self._save_manager_retry_slot = nil
-	if Global.savefile_manager and Global.savefile_manager.progress_loaded and Global.save_slots and Global.save_slots.current_slot == target_slot then
-		self._save_manager_startup_notice = nil
-	end
-	self:show_save_manager({target_slot = target_slot})
+
+	self:_save_manager_finish_slot_selection(target_slot, close_after_load)
 end
 
 function SavefileManager:_save_manager_load_selected_slot(target_slot)
+	local close_after_load = self:_save_manager_requires_slot_selection()
 	local slots = Global.save_slots or {}
 	local data = slots[target_slot]
 	if not slot_has_data(data) then
@@ -603,7 +602,7 @@ function SavefileManager:_save_manager_load_selected_slot(target_slot)
 						self._save_manager_target_slot = target_slot
 						self._save_manager_error_status = nil
 						self._save_manager_retry_slot = nil
-						self:show_save_manager({target_slot = target_slot, refresh = true})
+						self:_save_manager_finish_slot_selection(target_slot, close_after_load)
 					end
 				},
 				{
@@ -653,6 +652,7 @@ function SavefileManager:_save_manager_load_selected_slot(target_slot)
 end
 
 function SavefileManager:_save_manager_start_fresh(target_slot)
+	local close_after_load = self:_save_manager_requires_slot_selection()
 	managers.system_menu:show({
 		title = loc("sblt_cus_fresh_save_confirm_title"),
 		text = loc("sblt_cus_save_manager_fresh_confirm", {SLOT = tostring(target_slot)}),
@@ -666,7 +666,7 @@ function SavefileManager:_save_manager_start_fresh(target_slot)
 					self._save_manager_target_slot = target_slot
 					self._save_manager_error_status = nil
 					self._save_manager_retry_slot = nil
-					self:show_save_manager({target_slot = target_slot, refresh = true})
+					self:_save_manager_finish_slot_selection(target_slot, close_after_load)
 				end
 			},
 			{
