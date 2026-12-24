@@ -244,9 +244,11 @@ function SaveManagerGui:refresh()
 	self._hovered_action = nil
 
 	local save_manager = manager()
-	local slots = Global.save_slots or {current_slot = 1}
-	local active_slot = tonumber(slots.current_slot) or 1
-	local target_slot = tonumber(save_manager._save_manager_target_slot) or active_slot
+	local slots = Global.save_slots or {}
+	local progress_loaded = Global.savefile_manager and Global.savefile_manager.progress_loaded == true
+	local active_slot = progress_loaded and tonumber(slots.current_slot) or nil
+	local target_slot = tonumber(save_manager._save_manager_target_slot) or active_slot or 1
+	local active_slot_label = active_slot and tostring(active_slot) or loc("sblt_cus_save_manager_no_active_slot")
 	local max_slots = tonumber(save_manager.max_slots) or 10
 	target_slot = math.max(1, math.min(max_slots, target_slot))
 	save_manager._save_manager_target_slot = target_slot
@@ -268,7 +270,7 @@ function SaveManagerGui:refresh()
 	header:rect({ color = UI.background, alpha = 0.97, layer = -1 })
 	self:_add_text(header, "manager_title", loc("sblt_cus_save_manager_title"), 12, 4, width - 250, 28, tweak_data.menu.pd2_medium_font_size, UI.text)
 	local active_summary = loc("sblt_cus_save_manager_slot_summary", {
-		ACTIVE = tostring(active_slot),
+		ACTIVE = active_slot_label,
 		TARGET = tostring(target_slot)
 	})
 	self:_add_text(header, "active_summary", active_summary, 12, 29, width - 250, 22, tweak_data.menu.pd2_small_font_size, UI.muted)
@@ -295,7 +297,7 @@ function SaveManagerGui:refresh()
 	-- Progress slots
 	local slots_panel = self:_add_section(self._root, loc("sblt_cus_save_manager_slots_header"), margin, content_y, left_w, content_h)
 	local slot_summary = loc("sblt_cus_save_manager_slot_summary", {
-		ACTIVE = tostring(active_slot),
+		ACTIVE = active_slot_label,
 		TARGET = tostring(target_slot)
 	})
 	self:_add_text(slots_panel, "slot_summary", slot_summary, 10, 31, left_w - 20, 22, tweak_data.menu.pd2_small_font_size, UI.muted)
@@ -307,7 +309,7 @@ function SaveManagerGui:refresh()
 	for slot = 1, max_slots do
 		local data = slots[slot]
 		local is_filled = type(data) == "table" and count_items(data) > 0
-		local is_active = slot == active_slot
+		local is_active = active_slot ~= nil and slot == active_slot
 		local is_target = slot == target_slot
 		local markers = ""
 		if is_active then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_active") .. "]" end

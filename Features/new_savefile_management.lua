@@ -270,7 +270,8 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 		return
 	end
 
-	local game_version = Global.save_slots[Global.save_slots.current_slot].game_version
+	local initial_slot = Global.save_slots.current_slot
+	local game_version = Global.save_slots[initial_slot].game_version
 	if game_version ~= matchmake_key and not allow_version_mismatch then
 		local version_matched = nil
 		for slot, slot_data in pairs(Global.save_slots) do
@@ -279,15 +280,33 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 			end
 		end
 
+		-- A version mismatch must never choose a progress slot automatically.
+		-- Keep all save data available, but leave the active slot unset until the
+		-- player makes an explicit choice in the title-screen Save Manager.
+		local suggested_slot = tonumber(version_matched) or tonumber(initial_slot) or 1
+		Global.save_slots.current_slot = nil
+		Global.savefile_manager = Global.savefile_manager or {}
+		Global.savefile_manager.progress_loaded = false
+		self._save_manager_target_slot = suggested_slot
+
+		local mismatch_text
 		if version_matched then
-			message_dialog(managers.localization:text("sblt_cus_game_version_changed"), managers.localization:text("sblt_cus_slot_switched"))
-			data = Global.save_slots[version_matched]
-			Global.save_slots.current_slot = version_matched
+			mismatch_text = managers.localization:text("sblt_cus_game_version_slot_found", {
+				SLOT = tostring(version_matched)
+			})
 		else
-			message_dialog(managers.localization:text("sblt_cus_game_version_changed"), managers.localization:text("sblt_cus_slot_not_found"))
-			self:change_slot()
-			return
+			mismatch_text = managers.localization:text("sblt_cus_game_version_slot_not_found")
 		end
+
+		-- Open the manager only after the Different game version dialog closes.
+		message_dialog(
+			managers.localization:text("sblt_cus_game_version_changed"),
+			mismatch_text,
+			function()
+				self:change_slot(suggested_slot)
+			end
+		)
+		return
 	end
 
 	if type(data) == "table" and table.size(data) > 0 then
@@ -623,9 +642,15 @@ function SavefileManager:perform_save(save_tbl)
 end
 
 function SavefileManager:_save(_, _, save_system)
-	local slot = Global.save_slots.current_slot
-	Global.save_slots[slot] = Global.save_slots[slot] or {}
-	self:perform_save(Global.save_slots[slot])
+	local save_slots = Global and Global.save_slots
+	if type(save_slots) ~= "table" or save_slots.current_slot == nil then
+		-- Startup is waiting for the player to select a progress slot.
+		return
+	end
+
+	local slot = save_slots.current_slot
+	save_slots[slot] = save_slots[slot] or {}
+	self:perform_save(save_slots[slot])
 	local suppress_local_backup = self._suppress_local_backup_once == true
 	self._suppress_local_backup_once = nil
 
@@ -795,10 +820,11 @@ function SavefileManager:perform_slot_change(slot, allow_version_mismatch)
 	end
 end
 
-function SavefileManager:change_slot()
+function SavefileManager:change_slot(target_slot)
 	if type(self.show_save_manager) == "function" then
+		local current_slot = Global.save_slots and Global.save_slots.current_slot
 		self:show_save_manager({
-			target_slot = Global.save_slots and Global.save_slots.current_slot or 1
+			target_slot = tonumber(target_slot) or tonumber(current_slot) or 1
 		})
 	end
 end
