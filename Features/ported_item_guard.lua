@@ -228,7 +228,16 @@ local function patch_inventory_rows(gui, category, rows)
 		return
 	end
 
-	local held = managers.blackmarket:get_hold_crafted_item()
+	local held
+	if type(managers.blackmarket.get_hold_crafted_item) == "function" then
+		local ok, value = pcall(managers.blackmarket.get_hold_crafted_item, managers.blackmarket)
+		if ok then
+			held = value
+		end
+	end
+	if type(held) ~= "table" and type(managers.blackmarket._hold_crafted_item) == "table" then
+		held = managers.blackmarket._hold_crafted_item
+	end
 	for _, row in pairs(rows) do
 		if type(row) == "table" and row.slot then
 			local item = managers.blackmarket:get_crafted_category_slot(category, row.slot)
