@@ -424,7 +424,7 @@ function SaveManagerGui:refresh()
 	local backup_row_count = math.max(1, math.floor(backup_rows_h / (backup_row_height + 3)))
 
 	for column_index, kind in ipairs(backup_kinds) do
-		local column_x = (column_index - 1) * (column_width + column_gap) + 6
+		local column_x = (column_index - 1) * (column_width + column_gap) + 4
 		if column_index > 1 then
 			backups_panel:rect({
 				x = column_x - math.floor(column_gap / 2),
@@ -441,7 +441,7 @@ function SaveManagerGui:refresh()
 			loc("sblt_cus_save_manager_backup_" .. kind),
 			column_x,
 			column_header_y,
-			column_width - 4,
+			column_width - 10,
 			20,
 			tweak_data.menu.pd2_small_font_size,
 			UI.warning
@@ -469,7 +469,7 @@ function SaveManagerGui:refresh()
 					nil,
 					column_x,
 					backup_row_y + (index - first) * (backup_row_height + 3),
-					column_width - 10,
+					column_width - 12,
 					backup_row_height,
 					"restore_backup",
 					backup_indices[kind][index],
@@ -479,7 +479,7 @@ function SaveManagerGui:refresh()
 		end
 
 		if page_count > 1 then
-			local pager_x = column_x + column_width - 74
+			local pager_x = column_x + column_width - 80
 			self:_add_button(backups_panel, "<", pager_x, pager_y, 23, 21, "page_backup", {kind = kind, delta = -1})
 			self:_add_text(backups_panel, "backup_page_" .. kind, string.format("%d/%d", page, page_count), pager_x + 25, pager_y, 25, 21, math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted, "center")
 			self:_add_button(backups_panel, ">", pager_x + 51, pager_y, 23, 21, "page_backup", {kind = kind, delta = 1})
