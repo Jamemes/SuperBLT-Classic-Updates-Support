@@ -195,3 +195,22 @@ end
 Hooks:PreHook(MenuNodeGui, "activate_customize_controller", "fix_skip_first_activate_key", function(self)
 	self._skip_first_activate_key = true
 end)
+
+-- While startup is waiting for a progress slot, every MenuManager back action
+-- (including the Save Manager GUI's on-screen BACK button) asks to quit instead
+-- of navigating away from the mandatory slot-selection screen.
+local original_menu_manager_back = MenuManager.back
+if type(original_menu_manager_back) == "function" then
+	function MenuManager:back(...)
+		local save_manager = managers and managers.savefile
+		if save_manager and type(save_manager._save_manager_requires_slot_selection) == "function" then
+			local check_ok, required = pcall(save_manager._save_manager_requires_slot_selection, save_manager)
+			if check_ok and required then
+				save_manager:_save_manager_confirm_slot_selection_exit()
+				return
+			end
+		end
+
+		return original_menu_manager_back(self, ...)
+	end
+end

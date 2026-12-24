@@ -92,6 +92,13 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 	-- It remains the original MenuGuiComponentGeneric control, so both mouse
 	-- clicks and the engine's normal Esc navigation keep working.
 	local back_button = self._panel:child("back_button")
+	local save_manager = manager()
+	if alive(back_button) and save_manager and type(save_manager._save_manager_requires_slot_selection) == "function" and save_manager:_save_manager_requires_slot_selection() then
+		back_button:set_text(utf8.to_upper(loc("sblt_cus_slot_selection_exit_button")))
+		self:make_fine_text(back_button)
+		back_button:set_right(self._panel:w())
+		back_button:set_bottom(self._panel:h())
+	end
 	if alive(back_button) then
 		local footer_padding_x = 12
 		local footer_padding_y = 6
@@ -493,6 +500,19 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 		self:_handle_action(action)
 		return true
 	end
+end
+
+function SaveManagerGui:mouse_clicked(o, button, x, y)
+	local back_button = self._panel and self._panel:child("back_button")
+	local save_manager = manager()
+	if back_button and alive(back_button) and back_button:inside(x, y)
+		and save_manager and type(save_manager._save_manager_requires_slot_selection) == "function"
+		and save_manager:_save_manager_requires_slot_selection() then
+		save_manager:_save_manager_confirm_slot_selection_exit()
+		return true
+	end
+
+	return SaveManagerGui.super.mouse_clicked(self, o, button, x, y)
 end
 
 function SaveManagerGui:mouse_released(button, x, y)

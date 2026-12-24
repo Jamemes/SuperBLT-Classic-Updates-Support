@@ -167,6 +167,86 @@ function SavefileManager:_save_manager_open_fallback()
 	})
 end
 
+function SavefileManager:_save_manager_requires_slot_selection()
+	local slots = Global and Global.save_slots
+	local progress_loaded = Global and Global.savefile_manager and Global.savefile_manager.progress_loaded == true
+	local active_slot = type(slots) == "table" and tonumber(slots.current_slot) or nil
+	return self._save_manager_selection_required == true and not (progress_loaded and active_slot ~= nil)
+end
+
+function SavefileManager:_save_manager_sync_back_lock()
+	local menu_manager = managers and managers.menu
+	local active = menu_manager and type(menu_manager.active_menu) == "function" and menu_manager:active_menu()
+	local input = active and active.input
+	if input and type(input.set_back_enabled) == "function" then
+		input:set_back_enabled(not self:_save_manager_requires_slot_selection())
+	end
+end
+
+function SavefileManager:_save_manager_confirm_slot_selection_exit()
+	if not self:_save_manager_requires_slot_selection() then
+		return false
+	end
+	if self._save_manager_quit_dialog_open then
+		return true
+	end
+
+	self._save_manager_quit_dialog_open = true
+	local function close_dialog()
+		self._save_manager_quit_dialog_open = nil
+		self:_save_manager_sync_back_lock()
+	end
+
+	managers.system_menu:show({
+		title = loc("sblt_cus_slot_selection_exit_title"),
+		text = loc("sblt_cus_slot_selection_exit_text"),
+		focus_button = 2,
+		button_list = {
+			{
+				text = loc("dialog_yes"),
+				callback_func = function()
+					self._save_manager_quit_dialog_open = nil
+					if setup and type(setup.quit) == "function" then
+						setup:quit()
+					elseif MenuCallbackHandler and type(MenuCallbackHandler._dialog_quit_yes) == "function" then
+						MenuCallbackHandler:_dialog_quit_yes()
+					end
+				end
+			},
+			{
+				text = loc("dialog_no"),
+				cancel_button = true,
+				callback_func = close_dialog
+			}
+		}
+	})
+	return true
+end
+
+local function get_save_manager_node(logic)
+	local nodes = logic and logic._data and logic._data._nodes
+	if type(nodes) == "table" and nodes[SAVE_MANAGER_NODE] then
+		return nodes[SAVE_MANAGER_NODE]
+	end
+	if logic and type(logic.get_node) == "function" then
+		local ok, node = pcall(logic.get_node, logic, SAVE_MANAGER_NODE)
+		if ok then return node end
+	end
+	return nil
+end
+
+local function get_selected_node_name(logic)
+	if not logic or type(logic.selected_node) ~= "function" then
+		return nil
+	end
+	local ok, node = pcall(logic.selected_node, logic)
+	if not ok or not node or type(node.parameters) ~= "function" then
+		return nil
+	end
+	local parameters_ok, parameters = pcall(node.parameters, node)
+	return parameters_ok and parameters and parameters.name or nil
+end
+
 function SavefileManager:_save_manager_try_open_startup()
 	if not self._save_manager_pending_startup or self._save_manager_startup_opening then
 		return false
@@ -182,40 +262,38 @@ function SavefileManager:_save_manager_try_open_startup()
 	end
 
 	local active_ok, active = pcall(menu_manager.active_menu, menu_manager)
-	if not active_ok or not active or not active.logic or type(active.logic.get_node) ~= "function" then
+	if not active_ok or not active or not active.logic then
 		return false
 	end
 
-	local node_ok, node = pcall(active.logic.get_node, active.logic, SAVE_MANAGER_NODE)
-	if not node_ok or not node then
+	-- Menu nodes are stored in MenuLogic._data._nodes in this build.
+	-- Do not depend on a get_node helper which is not present in every update.
+	if not get_save_manager_node(active.logic) then
 		return false
 	end
 
-	local active_node
-	if type(active.logic.selected_node) == "function" then
-		local selected_ok, selected = pcall(active.logic.selected_node, active.logic)
-		if selected_ok then active_node = selected end
-	end
-	local is_open = false
-	if active_node and type(active_node.parameters) == "function" then
-		local parameters_ok, parameters = pcall(active_node.parameters, active_node)
-		is_open = parameters_ok and parameters and parameters.name == SAVE_MANAGER_NODE or false
-	end
-	if not is_open then
+	if get_selected_node_name(active.logic) ~= SAVE_MANAGER_NODE then
 		self._save_manager_startup_opening = true
 		local opened, open_error = pcall(menu_manager.open_node, menu_manager, SAVE_MANAGER_NODE)
 		self._save_manager_startup_opening = nil
-		if not opened then
+		if not opened or open_error == false then
 			if self._save_manager_startup_last_error ~= tostring(open_error) then
 				self._save_manager_startup_last_error = tostring(open_error)
-				log_manager("waiting to open startup Save Manager: " .. tostring(open_error), true)
+				log_manager("could not open startup Save Manager: " .. tostring(open_error), true)
 			end
+			return false
+		end
+
+		local verify_ok, verify_active = pcall(menu_manager.active_menu, menu_manager)
+		if not verify_ok or not verify_active or not verify_active.logic or get_selected_node_name(verify_active.logic) ~= SAVE_MANAGER_NODE then
 			return false
 		end
 	end
 
 	self._save_manager_pending_startup = nil
 	self._save_manager_startup_last_error = nil
+	self._save_manager_startup_open_requested = nil
+	self:_save_manager_sync_back_lock()
 	self:_save_manager_refresh()
 	log_manager("opened startup Save Manager")
 	return true
@@ -232,11 +310,16 @@ end
 -- falling back to another system dialog when open_node is called too early.
 local function retry_startup_save_manager()
 	local save_manager = managers and managers.savefile
-	if save_manager and save_manager._save_manager_pending_startup then
-		local ok, error_text = pcall(save_manager._save_manager_try_open_startup, save_manager)
-		if not ok and save_manager._save_manager_startup_last_error ~= tostring(error_text) then
-			save_manager._save_manager_startup_last_error = tostring(error_text)
-			log_manager("startup Save Manager retry failed: " .. tostring(error_text), true)
+	if save_manager then
+		if type(save_manager._save_manager_sync_back_lock) == "function" then
+			save_manager:_save_manager_sync_back_lock()
+		end
+		if save_manager._save_manager_pending_startup then
+			local ok, error_text = pcall(save_manager._save_manager_try_open_startup, save_manager)
+			if not ok and save_manager._save_manager_startup_last_error ~= tostring(error_text) then
+				save_manager._save_manager_startup_last_error = tostring(error_text)
+				log_manager("startup Save Manager retry failed: " .. tostring(error_text), true)
+			end
 		end
 	end
 end
@@ -263,6 +346,7 @@ function SavefileManager:show_save_manager(options)
 	end
 	if options.defer_until_main_menu then
 		self._save_manager_pending_startup = true
+		self._save_manager_selection_required = true
 	end
 	if options.error_status then
 		self._save_manager_error_status = tostring(options.error_status)

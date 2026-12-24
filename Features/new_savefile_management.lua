@@ -263,16 +263,13 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 	end
 
 
-	local data = Global.save_slots[Global.save_slots.current_slot]
-	if not data then
-		self:port_progress()
-		
-		return
-	end
+	local initial_slot = tonumber(Global.save_slots.current_slot) or 1
+	local data = Global.save_slots[initial_slot]
 
-	local initial_slot = Global.save_slots.current_slot
-	local game_version = Global.save_slots[initial_slot].game_version
-	if game_version ~= matchmake_key and not allow_version_mismatch then
+	-- On a normal boot, keep every logical save slot in memory and defer loading
+	-- profile managers until the player explicitly chooses a slot. The game
+	-- still needs progress_loaded=true to leave the title screen and build menu_main.
+	if not progress_port and not self._local_restore_busy then
 		local version_matched = nil
 		for slot, slot_data in pairs(Global.save_slots) do
 			if type(slot_data) == "table" and slot_data.game_version and slot_data.game_version == matchmake_key then
@@ -280,31 +277,37 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 			end
 		end
 
-		-- A version mismatch must never choose a progress slot automatically.
-		-- Keep all save data available, but leave the active slot unset until the
-		-- player makes an explicit choice in the title-screen Save Manager.
-		local suggested_slot = tonumber(version_matched) or tonumber(initial_slot) or 1
-		Global.save_slots.current_slot = nil
-		Global.savefile_manager = Global.savefile_manager or {}
-		Global.savefile_manager.progress_loaded = false
-		self._save_manager_target_slot = suggested_slot
+		local suggested_slot = tonumber(version_matched) or initial_slot
+		local saved_game_version = type(data) == "table" and data.game_version or nil
+		local version_mismatch = type(data) == "table" and saved_game_version ~= matchmake_key
+		local notice_title
+		local notice_text
 
-		local mismatch_text
-		if version_matched then
-			mismatch_text = managers.localization:text("sblt_cus_game_version_slot_found", {
-				SLOT = tostring(version_matched)
-			})
+		if version_mismatch then
+			notice_title = managers.localization:text("sblt_cus_game_version_changed")
+			if version_matched then
+				notice_text = managers.localization:text("sblt_cus_game_version_slot_found", {
+					SLOT = tostring(version_matched)
+				})
+			else
+				notice_text = managers.localization:text("sblt_cus_game_version_slot_not_found")
+			end
 		else
-			mismatch_text = managers.localization:text("sblt_cus_game_version_slot_not_found")
+			notice_title = managers.localization:text("sblt_cus_select_progress_slot_title")
+			notice_text = managers.localization:text("sblt_cus_select_progress_slot_text")
 		end
 
-		-- Replace the blocking Different game version dialog with a notice inside
-		-- the Save Manager. Opening is deferred until the main menu is ready.
-		self._save_manager_startup_notice = {
-			title = managers.localization:text("sblt_cus_game_version_changed"),
-			text = mismatch_text
-		}
+		Global.save_slots.current_slot = nil
+		Global.savefile_manager = Global.savefile_manager or {}
+		Global.savefile_manager.progress_loaded = true
+		self._save_manager_selection_required = true
 		self._save_manager_pending_startup = true
+		self._save_manager_target_slot = suggested_slot
+		self._save_manager_startup_notice = {
+			title = notice_title,
+			text = notice_text
+		}
+
 		if type(self.show_save_manager) == "function" then
 			self:show_save_manager({
 				target_slot = suggested_slot,
@@ -313,6 +316,12 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 				refresh = true
 			})
 		end
+		return
+	end
+
+	data = Global.save_slots[Global.save_slots.current_slot]
+	if not data then
+		self:port_progress()
 		return
 	end
 
@@ -372,6 +381,17 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 	end
 
 	Global.savefile_manager.progress_loaded = true
+
+	if self._save_manager_selection_required and Global.save_slots and tonumber(Global.save_slots.current_slot) then
+		self._save_manager_selection_required = nil
+		self._save_manager_pending_startup = nil
+		self._save_manager_startup_opening = nil
+		self._save_manager_startup_notice = nil
+		self._save_manager_quit_dialog_open = nil
+		if type(self._save_manager_sync_back_lock) == "function" then
+			self:_save_manager_sync_back_lock()
+		end
+	end
 
 	-- Snapshot the successfully loaded progress into a local-only native save,
 	-- then copy its bytes into the periodic backup folders.
@@ -557,14 +577,18 @@ function SavefileManager:_load(selected_slot, on_success)
 					self:_handle_save_read_error("FILE_NOT_FOUND", selected_slot)
 					return
 				end
-				-- A missing primary progress file uses the existing first-run flow.
-				message_dialog(
-					managers.localization:text("sblt_cus_new_save_system"),
-					string.format(managers.localization:text("sblt_cus_savefile_not_found"), slot_data.status),
-					function()
-						self:perform_load(slot_data.data, selected_slot)
-					end
-				)
+				-- The missing primary progress file is handled by the startup slot manager.
+				if selected_slot == nil then
+					self:perform_load(slot_data.data, selected_slot)
+				else
+					message_dialog(
+						managers.localization:text("sblt_cus_new_save_system"),
+						string.format(managers.localization:text("sblt_cus_savefile_not_found"), slot_data.status),
+						function()
+							self:perform_load(slot_data.data, selected_slot)
+						end
+					)
+				end
 			elseif slot_data.status ~= "OK" then
 				self:_handle_save_read_error(slot_data.status, selected_slot)
 			else
