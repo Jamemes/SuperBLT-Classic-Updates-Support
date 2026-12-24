@@ -23,6 +23,13 @@ local function loc(key, macros)
 	return managers.localization:text(key, macros)
 end
 
+local function save_manager_main_time()
+	local ok, value = pcall(function()
+		return TimerManager:main():time()
+	end)
+	return ok and tonumber(value) or os.clock()
+end
+
 local function log_manager(message, is_error)
 	if BLT and BLT.Log and LogLevel then
 		BLT:Log(is_error and LogLevel.ERROR or LogLevel.INFO, "[SBLT CUS Save Manager] " .. tostring(message))
@@ -187,6 +194,14 @@ function SavefileManager:_save_manager_confirm_slot_selection_exit()
 	if not self:_save_manager_requires_slot_selection() then
 		return false
 	end
+
+	-- Escape may be delivered once more after the system dialog consumes it
+	-- as the cancel/"No" action. Ignore that trailing input so the same dialog
+	-- does not immediately reopen.
+	local now = save_manager_main_time()
+	if self._save_manager_quit_dialog_suppress_until and now < self._save_manager_quit_dialog_suppress_until then
+		return true
+	end
 	if self._save_manager_quit_dialog_open then
 		return true
 	end
@@ -194,6 +209,7 @@ function SavefileManager:_save_manager_confirm_slot_selection_exit()
 	self._save_manager_quit_dialog_open = true
 	local function close_dialog()
 		self._save_manager_quit_dialog_open = nil
+		self._save_manager_quit_dialog_suppress_until = save_manager_main_time() + 0.35
 		self:_save_manager_sync_back_lock()
 	end
 
@@ -266,36 +282,113 @@ function SavefileManager:_save_manager_try_open_startup()
 		return false
 	end
 
+	-- If the node is already active, finish the startup hand-off without
+	-- opening it again. Both MenuManagerOnOpenMenu and MenuUpdate can call
+	-- this function during the same transition.
+	if get_selected_node_name(active.logic) == SAVE_MANAGER_NODE then
+		self._save_manager_pending_startup = nil
+		self._save_manager_startup_last_error = nil
+		self._save_manager_startup_open_requested = nil
+		self:_save_manager_sync_back_lock()
+		self:_save_manager_refresh()
+		log_manager("startup Save Manager is active")
+		return true
+	end
+
+	-- Once open_node has been requested, do not issue another request every
+	-- frame while the menu stack is still transitioning.
+	if self._save_manager_startup_open_requested then
+		return false
+	end
+
 	-- Menu nodes are stored in MenuLogic._data._nodes in this build.
 	-- Do not depend on a get_node helper which is not present in every update.
 	if not get_save_manager_node(active.logic) then
 		return false
 	end
 
-	if get_selected_node_name(active.logic) ~= SAVE_MANAGER_NODE then
-		self._save_manager_startup_opening = true
-		local opened, open_error = pcall(menu_manager.open_node, menu_manager, SAVE_MANAGER_NODE)
-		self._save_manager_startup_opening = nil
-		if not opened or open_error == false then
-			if self._save_manager_startup_last_error ~= tostring(open_error) then
-				self._save_manager_startup_last_error = tostring(open_error)
-				log_manager("could not open startup Save Manager: " .. tostring(open_error), true)
-			end
-			return false
+	self._save_manager_startup_opening = true
+	self._save_manager_startup_open_requested = true
+	local opened, open_error = pcall(menu_manager.open_node, menu_manager, SAVE_MANAGER_NODE)
+	self._save_manager_startup_opening = nil
+	if not opened or open_error == false then
+		self._save_manager_startup_open_requested = nil
+		if self._save_manager_startup_last_error ~= tostring(open_error) then
+			self._save_manager_startup_last_error = tostring(open_error)
+			log_manager("could not open startup Save Manager: " .. tostring(open_error), true)
 		end
+		return false
+	end
 
-		local verify_ok, verify_active = pcall(menu_manager.active_menu, menu_manager)
-		if not verify_ok or not verify_active or not verify_active.logic or get_selected_node_name(verify_active.logic) ~= SAVE_MANAGER_NODE then
-			return false
+	local verify_ok, verify_active = pcall(menu_manager.active_menu, menu_manager)
+	if verify_ok and verify_active and verify_active.logic and get_selected_node_name(verify_active.logic) == SAVE_MANAGER_NODE then
+		self._save_manager_pending_startup = nil
+		self._save_manager_startup_last_error = nil
+		self._save_manager_startup_open_requested = nil
+		self:_save_manager_sync_back_lock()
+		self:_save_manager_refresh()
+		log_manager("opened startup Save Manager")
+		return true
+	end
+
+	-- The engine may finish changing the selected node on the next menu
+	-- update. Keep the request latched; the retry hook will only verify it.
+	return false
+end
+
+function SavefileManager:_save_manager_finish_slot_selection(target_slot, close_after_load)
+	local slots = Global and Global.save_slots
+	local progress_loaded = Global and Global.savefile_manager and Global.savefile_manager.progress_loaded == true
+	local active_slot = type(slots) == "table" and tonumber(slots.current_slot) or nil
+
+	if not progress_loaded or active_slot ~= tonumber(target_slot) then
+		self:show_save_manager({target_slot = target_slot})
+		return false
+	end
+
+	self._save_manager_target_slot = tonumber(target_slot)
+	self._save_manager_startup_notice = nil
+	self._save_manager_error_status = nil
+	self._save_manager_retry_slot = nil
+	self._save_manager_error_detail = nil
+	self._save_manager_pending_startup = nil
+	self._save_manager_selection_required = nil
+	self._save_manager_startup_open_requested = nil
+	self._save_manager_quit_dialog_open = nil
+	self._save_manager_quit_dialog_suppress_until = nil
+	self:_save_manager_sync_back_lock()
+
+	if not close_after_load then
+		self:show_save_manager({target_slot = target_slot})
+		return true
+	end
+
+	-- Startup selection is complete: pop the Save Manager node and return to
+	-- the menu that opened it. Its back callback closes the custom GUI component.
+	local menu_manager = managers and managers.menu
+	if menu_manager and type(menu_manager.active_menu) == "function" then
+		local active_ok, active = pcall(menu_manager.active_menu, menu_manager)
+		if active_ok and active and active.logic and get_selected_node_name(active.logic) == SAVE_MANAGER_NODE then
+			local backed, back_error = pcall(menu_manager.back, menu_manager)
+			if not backed then
+				log_manager("could not return from startup Save Manager: " .. tostring(back_error), true)
+			end
+
+			local verify_ok, verify_active = pcall(menu_manager.active_menu, menu_manager)
+			if verify_ok and verify_active and verify_active.logic and get_selected_node_name(verify_active.logic) == SAVE_MANAGER_NODE then
+				local logic = verify_active.logic
+				if type(logic.navigate_back) == "function" then
+					local navigate_ok, navigate_error = pcall(logic.navigate_back, logic, true)
+					if not navigate_ok then
+						log_manager("fallback menu navigation failed: " .. tostring(navigate_error), true)
+					end
+				end
+			end
 		end
 	end
 
-	self._save_manager_pending_startup = nil
-	self._save_manager_startup_last_error = nil
-	self._save_manager_startup_open_requested = nil
 	self:_save_manager_sync_back_lock()
-	self:_save_manager_refresh()
-	log_manager("opened startup Save Manager")
+	log_manager("startup slot selected; returned to the main menu")
 	return true
 end
 
