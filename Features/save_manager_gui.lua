@@ -106,7 +106,9 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 
 		local fullscreen_back = self._fullscreen_panel and self._fullscreen_panel:child("back_button")
 		if alive(fullscreen_back) then
-			self._fullscreen_panel:remove(fullscreen_back)
+			-- This layer is animated decoration only; hide it rather than
+			-- destroying an object still referenced by the backdrop animation.
+			fullscreen_back:hide()
 		end
 
 		local exit_width = math.min(300, self._panel:w() - 24)
