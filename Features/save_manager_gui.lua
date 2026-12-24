@@ -99,12 +99,14 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 
 	if requires_slot_selection then
 		if alive(back_button) then
-			back_button:hide()
+			-- Remove the native hit target as well as its text. The base class
+			-- checks this child directly in mouse_clicked(), even when hidden.
+			self._panel:remove(back_button)
 		end
 
 		local fullscreen_back = self._fullscreen_panel and self._fullscreen_panel:child("back_button")
 		if alive(fullscreen_back) then
-			fullscreen_back:hide()
+			self._fullscreen_panel:remove(fullscreen_back)
 		end
 
 		local exit_width = math.min(300, self._panel:w() - 24)
