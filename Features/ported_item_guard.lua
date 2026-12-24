@@ -485,6 +485,15 @@ local function get_crafted_inventory_item(blackmarket, category, slot)
 	return category_items[slot] or category_items[tonumber(slot)]
 end
 
+-- Restore the stock accessor on early game builds that do not define it.
+-- Preserve the original game implementation whenever it is already available.
+if type(BlackMarketManager) == "table"
+	and type(BlackMarketManager.get_hold_crafted_item) ~= "function" then
+	function BlackMarketManager:get_hold_crafted_item()
+		return self._hold_crafted_item
+	end
+end
+
 local function get_held_crafted_item(blackmarket)
 	if type(blackmarket.get_hold_crafted_item) == "function" then
 		local ok, held = pcall(blackmarket.get_hold_crafted_item, blackmarket)
