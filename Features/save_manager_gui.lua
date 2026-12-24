@@ -88,20 +88,50 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 		layer = 200
 	})
 
-	-- Keep the native back control as a small text-only link below the panels.
-	-- The component remains interactive, but no footer or button background is drawn.
+	-- During mandatory startup selection, hide both native back-text layers:
+	-- the foreground label and its oversized fullscreen backdrop. Draw one
+	-- correctly named, larger, text-only exit control below the manager panels.
 	local back_button = self._panel:child("back_button")
 	local save_manager = manager()
-	if alive(back_button) then
-		if save_manager and type(save_manager._save_manager_requires_slot_selection) == "function" and save_manager:_save_manager_requires_slot_selection() then
-			back_button:set_text(utf8.to_upper(loc("sblt_cus_slot_selection_exit_button")))
+	local requires_slot_selection = save_manager
+		and type(save_manager._save_manager_requires_slot_selection) == "function"
+		and save_manager:_save_manager_requires_slot_selection()
+
+	if requires_slot_selection then
+		if alive(back_button) then
+			back_button:hide()
 		end
-		back_button:set_font_size(math.max(14, tweak_data.menu.pd2_small_font_size - 4))
-		self:make_fine_text(back_button)
-		back_button:set_color(UI.muted)
-		back_button:set_layer(210)
-		back_button:set_right(self._panel:w() - 12)
-		back_button:set_bottom(self._panel:h() - 5)
+
+		local fullscreen_back = self._fullscreen_panel and self._fullscreen_panel:child("back_button")
+		if alive(fullscreen_back) then
+			fullscreen_back:hide()
+		end
+
+		local exit_width = math.min(300, self._panel:w() - 24)
+		local exit_height = math.max(36, tweak_data.menu.pd2_large_font_size + 4)
+		self._startup_exit_button = self._panel:panel({
+			name = "sblt_cus_save_manager_startup_exit",
+			x = self._panel:w() - exit_width - 12,
+			y = self._panel:h() - exit_height - 6,
+			w = exit_width,
+			h = exit_height,
+			layer = 220
+		})
+		self._startup_exit_button:text({
+			name = "label",
+			text = utf8.to_upper(loc("sblt_cus_slot_selection_exit_button")),
+			font = tweak_data.menu.pd2_large_font,
+			font_size = tweak_data.menu.pd2_large_font_size,
+			color = tweak_data.screen_colors.button_stage_3 or UI.accent,
+			align = "right",
+			vertical = "center",
+			blend_mode = "add",
+			layer = 1
+		})
+	elseif alive(back_button) then
+		-- Leave the regular back control untouched when the manager is opened
+		-- from Options after a profile has already been loaded.
+		self._startup_exit_button = nil
 	end
 
 	self._import_page = 1
@@ -572,9 +602,9 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 end
 
 function SaveManagerGui:mouse_clicked(o, button, x, y)
-	local back_button = self._panel and self._panel:child("back_button")
 	local save_manager = manager()
-	if back_button and alive(back_button) and back_button:inside(x, y)
+	local exit_button = self._startup_exit_button
+	if exit_button and alive(exit_button) and exit_button:inside(x, y)
 		and save_manager and type(save_manager._save_manager_requires_slot_selection) == "function"
 		and save_manager:_save_manager_requires_slot_selection() then
 		save_manager:_save_manager_confirm_slot_selection_exit()
