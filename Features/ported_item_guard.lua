@@ -223,15 +223,48 @@ local function get_compatible_weapon_icon_path(weapon_id, cosmetics)
 	return texture_path, rarity_path
 end
 
+
+-- Early Update 2 builds do not expose every BlackMarketManager accessor.
+-- Read through the stock method when available, with a local data fallback.
+local function get_crafted_inventory_item(blackmarket, category, slot)
+	if type(blackmarket.get_crafted_category_slot) == "function" then
+		local ok, item = pcall(blackmarket.get_crafted_category_slot, blackmarket, category, slot)
+		if ok then
+			return item
+		end
+	end
+
+	local global_data = blackmarket._global
+	local crafted_items = type(global_data) == "table" and global_data.crafted_items
+	local category_items = type(crafted_items) == "table" and crafted_items[category]
+	if type(category_items) ~= "table" then
+		return nil
+	end
+
+	return category_items[slot] or category_items[tonumber(slot)]
+end
+
+local function get_held_crafted_item(blackmarket)
+	if type(blackmarket.get_hold_crafted_item) == "function" then
+		local ok, held = pcall(blackmarket.get_hold_crafted_item, blackmarket)
+		if ok then
+			return held
+		end
+	end
+
+	return type(blackmarket._hold_crafted_item) == "table" and blackmarket._hold_crafted_item or nil
+end
+
+
 local function patch_inventory_rows(gui, category, rows)
 	if type(rows) ~= "table" or not managers.blackmarket then
 		return
 	end
 
-	local held = managers.blackmarket:get_hold_crafted_item()
+	local held = get_held_crafted_item(managers.blackmarket)
 	for _, row in pairs(rows) do
 		if type(row) == "table" and row.slot then
-			local item = managers.blackmarket:get_crafted_category_slot(category, row.slot)
+			local item = get_crafted_inventory_item(managers.blackmarket, category, row.slot)
 			if is_inert(item) then
 				local original = original_item(item)
 				local item_name = localize_item_name(item, category)
