@@ -119,6 +119,10 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 		})
 		self._startup_exit_button:text({
 			name = "label",
+			x = 0,
+			y = 0,
+			w = exit_width,
+			h = exit_height,
 			text = utf8.to_upper(loc("sblt_cus_slot_selection_exit_button")),
 			font = tweak_data.menu.pd2_large_font,
 			font_size = tweak_data.menu.pd2_large_font_size,
