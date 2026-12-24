@@ -209,7 +209,7 @@ function SavefileManager:_save_manager_confirm_slot_selection_exit()
 	self._save_manager_quit_dialog_open = true
 	local function close_dialog()
 		self._save_manager_quit_dialog_open = nil
-		self._save_manager_quit_dialog_suppress_until = save_manager_main_time() + 0.35
+		self._save_manager_quit_dialog_suppress_until = save_manager_main_time() + 0.75
 		self:_save_manager_sync_back_lock()
 	end
 
