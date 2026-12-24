@@ -291,6 +291,7 @@ function SavefileManager:_save_manager_try_open_startup()
 		self._save_manager_startup_open_requested = nil
 		self:_save_manager_sync_back_lock()
 		self:_save_manager_refresh()
+		self:_save_manager_show_startup_notice()
 		log_manager("startup Save Manager is active")
 		return true
 	end
@@ -327,6 +328,7 @@ function SavefileManager:_save_manager_try_open_startup()
 		self._save_manager_startup_open_requested = nil
 		self:_save_manager_sync_back_lock()
 		self:_save_manager_refresh()
+		self:_save_manager_show_startup_notice()
 		log_manager("opened startup Save Manager")
 		return true
 	end
@@ -392,8 +394,41 @@ function SavefileManager:_save_manager_finish_slot_selection(target_slot, close_
 	return true
 end
 
+function SavefileManager:_save_manager_show_startup_notice()
+	local notice = self._save_manager_startup_notice
+	if not notice or self._save_manager_startup_notice_shown then
+		return false
+	end
+
+	if not managers or not managers.system_menu or type(managers.system_menu.show) ~= "function" then
+		return false
+	end
+
+	local shown = pcall(function()
+		managers.system_menu:show({
+			title = notice.title,
+			text = notice.text,
+			button_list = {
+				{
+					text = loc("dialog_ok"),
+					cancel_button = true
+				}
+			}
+		})
+	end)
+
+	if shown then
+		self._save_manager_startup_notice_shown = true
+		log_manager("displayed startup version notice")
+		return true
+	end
+
+	return false
+end
+
 function SavefileManager:_save_manager_clear_startup_notice()
 	self._save_manager_startup_notice = nil
+	self._save_manager_startup_notice_shown = nil
 	self._save_manager_pending_startup = nil
 	self:_save_manager_refresh()
 end
