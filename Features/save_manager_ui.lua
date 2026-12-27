@@ -576,7 +576,7 @@ function SavefileManager:_save_manager_move_slot(target_slot, direction)
 		local visible_slots = type(component._get_progress_slots) == "function" and component:_get_progress_slots(slots) or indices
 		local rows_per_page = math.max(1, tonumber(component._slot_rows_per_page) or #visible_slots)
 		for index, slot_id in ipairs(visible_slots) do
-			if tonumber(slot_id) == tonumber(self._save_manager_target_slot) then
+			if tonumber(slot_id) == tonumber(neighbor) then
 				component._slot_page = math.floor((index - 1) / rows_per_page) + 1
 				break
 			end
