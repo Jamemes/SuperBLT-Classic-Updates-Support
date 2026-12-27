@@ -57,6 +57,44 @@ local function slot_has_data(data)
 	return type(data) == "table" and table.size(data) > 0
 end
 
+local function get_occupied_slot_indices(slots)
+	local indices = {}
+	if type(slots) ~= "table" then
+		return indices
+	end
+
+	for key, data in pairs(slots) do
+		local slot = tonumber(key)
+		if slot and slot > 0 and slot == math.floor(slot) and slot_has_data(data) then
+			table.insert(indices, slot)
+		end
+	end
+
+	table.sort(indices)
+	return indices
+end
+
+local function get_next_slot_index(slots, max_slots)
+	for slot = 1, tonumber(max_slots) or 999 do
+		if not slot_has_data(type(slots) == "table" and slots[slot] or nil) then
+			return slot
+		end
+	end
+	return nil
+end
+
+local function default_slot_name(slot)
+	return loc("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(slot)})
+end
+
+local function get_slot_name(data, slot)
+	local name = type(data) == "table" and data._sblt_cus_slot_name
+	if type(name) ~= "string" or name:gsub("%s", "") == "" then
+		return default_slot_name(slot)
+	end
+	return name
+end
+
 local function external_slot_exists(slot_data)
 	if slot_data == true then
 		return true
@@ -424,6 +462,176 @@ function SavefileManager:_save_manager_show_startup_notice()
 	end
 
 	return false
+end
+
+function SavefileManager:_save_manager_rename_slot(target_slot)
+	local slots = Global and Global.save_slots
+	local slot = tonumber(target_slot)
+	local data = type(slots) == "table" and slots[slot]
+	if not slot or not slot_has_data(data) then
+		return false
+	end
+
+	local current_name = get_slot_name(data, slot)
+	if not managers.system_menu or type(managers.system_menu.show_keyboard_input) ~= "function" then
+		log_manager("keyboard input dialog is unavailable; could not rename slot " .. tostring(slot), true)
+		return false
+	end
+
+	managers.system_menu:show_keyboard_input({
+		title = loc("sblt_cus_save_manager_rename_slot_title"),
+		text = loc("sblt_cus_save_manager_rename_slot_text", {
+			SLOT = tostring(slot)
+		}),
+		input_text = current_name,
+		input_type = "default",
+		max_count = 32,
+		callback_func = function(success, input_text)
+			if not success or type(input_text) ~= "string" then
+				return
+			end
+
+			local name = input_text:gsub("^%s+", ""):gsub("%s+$", "")
+			if name == "" then
+				return
+			end
+
+			local current_slots = Global and Global.save_slots
+			local current_data = type(current_slots) == "table" and current_slots[slot]
+			if not slot_has_data(current_data) then
+				return
+			end
+
+			current_data._sblt_cus_slot_name = name
+			self._save_manager_metadata_dirty = true
+			self:_save()
+			self:_save_manager_refresh()
+		end
+	})
+	return true
+end
+
+function SavefileManager:_save_manager_add_slot()
+	local slots = Global and Global.save_slots
+	if type(slots) ~= "table" then
+		slots = {current_slot = nil}
+		Global.save_slots = slots
+	end
+
+	local target_slot = get_next_slot_index(slots, self.max_slots)
+	if not target_slot then
+		managers.system_menu:show({
+			title = loc("sblt_cus_save_manager_title"),
+			text = loc("sblt_cus_save_manager_max_slots_reached"),
+			button_list = {{text = loc("dialog_ok"), cancel_button = true}}
+		})
+		return false
+	end
+
+	managers.system_menu:show({
+		title = loc("sblt_cus_save_manager_add_slot_title"),
+		text = loc("sblt_cus_save_manager_add_slot_confirm", {SLOT = tostring(target_slot)}),
+		focus_button = 2,
+		button_list = {
+			{
+				text = loc("dialog_yes"),
+				callback_func = function()
+					local ok, error_text = pcall(function()
+						self:_start_new_progress(target_slot, true)
+						local data = Global.save_slots and Global.save_slots[target_slot]
+						if type(data) ~= "table" then
+							error("new progress slot was not initialized")
+						end
+						data._sblt_cus_slot_name = default_slot_name(target_slot)
+						self._save_manager_target_slot = target_slot
+						self._save_manager_metadata_dirty = true
+						self:_save()
+					end)
+					if not ok then
+						log_manager("could not create progress slot " .. tostring(target_slot) .. ": " .. tostring(error_text), true)
+						self:show_save_manager({
+							target_slot = target_slot,
+							error_status = "SLOT_CREATE_FAILED",
+							error_detail = tostring(error_text)
+						})
+						return
+					end
+					self:_save_manager_refresh()
+				end
+			},
+			{
+				text = loc("dialog_no"),
+				cancel_button = true
+			}
+		}
+	})
+	return true
+end
+
+function SavefileManager:_save_manager_delete_slot(target_slot)
+	local slot = tonumber(target_slot)
+	local slots = Global and Global.save_slots
+	local data = type(slots) == "table" and slots[slot]
+	if not slot or not slot_has_data(data) then
+		return false
+	end
+
+	local slot_name = get_slot_name(data, slot)
+	managers.system_menu:show({
+		title = loc("sblt_cus_save_manager_delete_slot_title"),
+		text = loc("sblt_cus_save_manager_delete_slot_confirm", {
+			SLOT = tostring(slot),
+			NAME = slot_name
+		}),
+		focus_button = 2,
+		button_list = {
+			{
+				text = loc("dialog_yes"),
+				callback_func = function()
+					local current_slots = Global and Global.save_slots
+					if type(current_slots) ~= "table" or not slot_has_data(current_slots[slot]) then
+						return
+					end
+
+					local was_active = tonumber(current_slots.current_slot) == slot
+					current_slots[slot] = nil
+					self._save_manager_metadata_dirty = true
+
+					local remaining = get_occupied_slot_indices(current_slots)
+					if was_active and #remaining > 0 then
+						local next_slot = remaining[1]
+						self._save_manager_target_slot = next_slot
+						local switched, switch_error = pcall(self.perform_slot_change, self, next_slot, true)
+						if not switched then
+							log_manager("could not activate another slot after deleting slot " .. tostring(slot) .. ": " .. tostring(switch_error), true)
+							current_slots.current_slot = nil
+							Global.savefile_manager = Global.savefile_manager or {}
+							Global.savefile_manager.progress_loaded = true
+							self:_save()
+						end
+					elseif was_active then
+						current_slots.current_slot = nil
+						Global.savefile_manager = Global.savefile_manager or {}
+						Global.savefile_manager.progress_loaded = true
+						self._save_manager_target_slot = get_next_slot_index(current_slots, self.max_slots) or 1
+						self:_save()
+					else
+						self:_save()
+						if tonumber(self._save_manager_target_slot) == slot then
+							self._save_manager_target_slot = tonumber(current_slots.current_slot) or remaining[1] or 1
+						end
+					end
+
+					self:_save_manager_refresh()
+				end
+			},
+			{
+				text = loc("dialog_no"),
+				cancel_button = true
+			}
+		}
+	})
+	return true
 end
 
 function SavefileManager:_save_manager_clear_startup_notice()
