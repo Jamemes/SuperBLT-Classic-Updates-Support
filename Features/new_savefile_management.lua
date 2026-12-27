@@ -168,9 +168,13 @@ local function migrate_save_slot_ids(save_slots)
 	end
 
 	if current_slot ~= nil then
+		local previous_current_slot = current_slot
 		current_slot = key_mapping[current_slot] or current_slot
 		if not is_slot_key(current_slot) or type(save_slots[current_slot]) ~= "table" then
 			current_slot = nil
+		end
+		if current_slot ~= previous_current_slot then
+			changed = true
 		end
 	end
 	save_slots.current_slot = current_slot
