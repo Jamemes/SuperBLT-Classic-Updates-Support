@@ -553,7 +553,14 @@ function SavefileManager:_save_manager_add_slot()
 
 					local component = get_manager_component()
 					if component then
-						component._slot_page = 999999
+						local visible_slots = type(component._get_progress_slots) == "function" and component:_get_progress_slots(current_slots) or {}
+						local rows_per_page = math.max(1, tonumber(component._slot_rows_per_page) or #visible_slots)
+						for index, slot_id in ipairs(visible_slots) do
+							if slot_id == new_slot_id then
+								component._slot_page = math.floor((index - 1) / rows_per_page) + 1
+								break
+							end
+						end
 					end
 					self:_save_manager_refresh()
 				end
