@@ -63,10 +63,7 @@ local function slot_has_data(data)
 end
 
 local function is_slot_key(slot)
-	if type(slot) == "number" then
-		return slot > 0 and slot == math.floor(slot)
-	end
-	return type(slot) == "string" and slot ~= "" and tonumber(slot) == nil and slot ~= "current_slot" and slot ~= "_sblt_cus_slot_names"
+	return type(slot) == "number" and slot > 0 and slot == math.floor(slot)
 end
 
 local function slot_exists(slots, slot)
@@ -80,30 +77,37 @@ local function get_occupied_slot_indices(slots)
 	end
 
 	for key, data in pairs(slots) do
-		-- Empty tables are deliberate placeholders, not missing slots.
+		-- Include empty numeric placeholders created by Add Slot.
 		if is_slot_key(key) and type(data) == "table" then
 			table.insert(indices, key)
 		end
 	end
-
-	table.sort(indices, function(a, b)
-		return utf8.to_lower(tostring(a)) < utf8.to_lower(tostring(b))
-	end)
+	table.sort(indices)
 	return indices
 end
 
 local function get_next_slot_index(slots)
-	local base = loc("sblt_cus_save_manager_new_slot_default")
-	base = tostring(base or "New profile"):gsub("^%s+", ""):gsub("%s+$", "")
-	if base == "" then base = "New profile" end
-
-	local candidate = base
-	local suffix = 2
-	while type(slots) == "table" and slots[candidate] ~= nil do
-		candidate = base .. " (" .. tostring(suffix) .. ")"
-		suffix = suffix + 1
+	local slot = 1
+	while type(slots) == "table" and type(slots[slot]) == "table" do
+		slot = slot + 1
 	end
-	return candidate
+	return slot
+end
+
+local function default_slot_name(slot)
+	return loc("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(slot)})
+end
+
+local function get_slot_name(slots, data, slot)
+	local names = type(slots) == "table" and slots._sblt_cus_slot_names
+	local name = type(names) == "table" and names[slot]
+	if type(name) ~= "string" or name:gsub("%s", "") == "" then
+		name = type(data) == "table" and data._sblt_cus_slot_name
+	end
+	if type(name) ~= "string" or name:gsub("%s", "") == "" then
+		return default_slot_name(slot)
+	end
+	return name
 end
 
 local function external_slot_exists(slot_data)
@@ -473,55 +477,48 @@ function SavefileManager:_save_manager_show_startup_notice()
 	return false
 end
 
-function SavefileManager:_save_manager_rename_slot(old_slot_id, new_slot_id)
+function SavefileManager:_save_manager_rename_slot(target_slot)
 	local slots = Global and Global.save_slots
-	if not slot_exists(slots, old_slot_id) then
+	local slot = tonumber(target_slot)
+	if not slot or not slot_exists(slots, slot) then
 		return false
 	end
 
-	local new_id = tostring(new_slot_id or ""):gsub("^%s+", ""):gsub("%s+$", "")
-	if new_id == "" then
-		return false
-	end
-	if utf8.len(new_id) > 48 then
-		new_id = utf8.sub(new_id, 1, 48)
-	end
-	if tonumber(new_id) ~= nil or new_id == "current_slot" or new_id == "_sblt_cus_slot_names" then
-		managers.system_menu:show({
-			title = loc("sblt_cus_save_manager_rename_slot_title"),
-			text = loc("sblt_cus_save_manager_invalid_slot_id"),
-			button_list = {{text = loc("dialog_ok"), cancel_button = true}}
-		})
-		return false
-	end
-	if new_id == tostring(old_slot_id) then
-		return true
-	end
-	if slots[new_id] ~= nil then
-		managers.system_menu:show({
-			title = loc("sblt_cus_save_manager_rename_slot_title"),
-			text = loc("sblt_cus_save_manager_duplicate_slot_id", {SLOT = new_id}),
-			button_list = {{text = loc("dialog_ok"), cancel_button = true}}
-		})
+	local data = slots[slot]
+	local current_name = get_slot_name(slots, data, slot)
+	if not managers.system_menu or type(managers.system_menu.show_keyboard_input) ~= "function" then
+		log_manager("keyboard input dialog is unavailable; could not rename slot " .. tostring(slot), true)
 		return false
 	end
 
-	local data = slots[old_slot_id]
-	slots[new_id] = data
-	slots[old_slot_id] = nil
-	if slots.current_slot == old_slot_id then
-		slots.current_slot = new_id
-	end
-	if self._save_manager_target_slot == old_slot_id then
-		self._save_manager_target_slot = new_id
-	end
-	if type(slots._sblt_cus_slot_names) == "table" then
-		slots._sblt_cus_slot_names[old_slot_id] = nil
-	end
+	managers.system_menu:show_keyboard_input({
+		title = loc("sblt_cus_save_manager_rename_slot_title"),
+		text = loc("sblt_cus_save_manager_rename_slot_text", {SLOT = tostring(slot)}),
+		input_text = current_name,
+		input_type = "default",
+		max_count = 32,
+		callback_func = function(success, input_text)
+			if not success or type(input_text) ~= "string" then
+				return
+			end
 
-	self._save_manager_metadata_dirty = true
-	self:_save()
-	self:_save_manager_refresh()
+			local name = input_text:gsub("^%s+", ""):gsub("%s+$", "")
+			if name == "" then
+				return
+			end
+
+			local current_slots = Global and Global.save_slots
+			if not slot_exists(current_slots, slot) then
+				return
+			end
+			current_slots._sblt_cus_slot_names = type(current_slots._sblt_cus_slot_names) == "table" and current_slots._sblt_cus_slot_names or {}
+			current_slots._sblt_cus_slot_names[slot] = name
+			current_slots[slot]._sblt_cus_slot_name = nil
+			self._save_manager_metadata_dirty = true
+			self:_save()
+			self:_save_manager_refresh()
+		end
+	})
 	return true
 end
 function SavefileManager:_save_manager_add_slot()
@@ -545,7 +542,8 @@ function SavefileManager:_save_manager_add_slot()
 						return
 					end
 
-					-- Keep the profile empty until the player explicitly loads it.
+					-- Keep a numeric empty placeholder; the player must load it before
+					-- any live progress data is created for this profile.
 					current_slots[new_slot_id] = {}
 					self._save_manager_target_slot = new_slot_id
 					self._save_manager_metadata_dirty = true
@@ -574,18 +572,16 @@ function SavefileManager:_save_manager_add_slot()
 	return true
 end
 function SavefileManager:_save_manager_delete_slot(target_slot)
-	local slot = target_slot
+	local slot = tonumber(target_slot)
 	local slots = Global and Global.save_slots
-	if not slot_exists(slots, slot) then
+	if not slot or not slot_exists(slots, slot) then
 		return false
 	end
 
+	local slot_name = get_slot_name(slots, slots[slot], slot)
 	managers.system_menu:show({
 		title = loc("sblt_cus_save_manager_delete_slot_title"),
-		text = loc("sblt_cus_save_manager_delete_slot_confirm", {
-			SLOT = tostring(slot),
-			NAME = tostring(slot)
-		}),
+		text = loc("sblt_cus_save_manager_delete_slot_confirm", {SLOT = tostring(slot), NAME = slot_name}),
 		focus_button = 2,
 		button_list = {
 			{
@@ -596,7 +592,7 @@ function SavefileManager:_save_manager_delete_slot(target_slot)
 						return
 					end
 
-					local was_active = current_slots.current_slot == slot
+					local was_active = tonumber(current_slots.current_slot) == slot
 					current_slots[slot] = nil
 					if type(current_slots._sblt_cus_slot_names) == "table" then
 						current_slots._sblt_cus_slot_names[slot] = nil
@@ -604,7 +600,6 @@ function SavefileManager:_save_manager_delete_slot(target_slot)
 					self._save_manager_metadata_dirty = true
 
 					if was_active then
-						-- Return to mandatory selection without choosing a replacement.
 						current_slots.current_slot = nil
 						Global.savefile_manager = Global.savefile_manager or {}
 						Global.savefile_manager.progress_loaded = true
@@ -627,8 +622,8 @@ function SavefileManager:_save_manager_delete_slot(target_slot)
 						self:_save_manager_sync_back_lock()
 				else
 						self:_save()
-						if self._save_manager_target_slot == slot then
-							self._save_manager_target_slot = current_slots.current_slot or get_occupied_slot_indices(current_slots)[1]
+						if tonumber(self._save_manager_target_slot) == slot then
+							self._save_manager_target_slot = tonumber(current_slots.current_slot) or get_occupied_slot_indices(current_slots)[1]
 						end
 					end
 
@@ -761,9 +756,6 @@ function SavefileManager:_save_manager_import(source_slot, target_slot)
 						local imported_data = Global.save_slots and Global.save_slots[target_slot]
 						if type(imported_data) == "table" then
 							imported_data._sblt_cus_slot_name = nil
-							if type(Global.save_slots._sblt_cus_slot_names) == "table" then
-								Global.save_slots._sblt_cus_slot_names[target_slot] = nil
-							end
 							self._save_manager_metadata_dirty = true
 							self:_save()
 						end
