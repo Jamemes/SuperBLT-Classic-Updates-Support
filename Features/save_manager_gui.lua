@@ -41,6 +41,13 @@ local function manager()
 	return managers.savefile
 end
 
+local function manager_time()
+	local ok, value = pcall(function()
+		return TimerManager:main():time()
+	end)
+	return ok and tonumber(value) or os.clock()
+end
+
 local function loc(key, macros)
 	return managers.localization:text(key, macros)
 end
@@ -95,6 +102,7 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 	self._backup_page_by_kind = {daily = 1, weekly = 1, monthly = 1}
 	self._actions = {}
 	self._hovered_action = nil
+	self._last_slot_title_click = nil
 	self:refresh()
 end
 
@@ -224,7 +232,7 @@ function SaveManagerGui:_add_row(parent, title, subtitle, x, y, w, h, action, da
 	return row
 end
 
-function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h, accent)
+function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h, accent, can_move_up, can_move_down)
 	local row = parent:panel({
 		x = x, y = y, w = w, h = h,
 		layer = 10
@@ -241,10 +249,14 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 	})
 
 	local delete_width = 27
-	local rename_width = 130
+	local move_width = 24
 	local action_gap = 4
-	local text_width = w - rename_width - delete_width - action_gap * 2 - 25
-	self:_add_text(row, "title", title, 10, 0, text_width, math.floor(h * 0.56), tweak_data.menu.pd2_small_font_size, UI.text)
+	local delete_x = w - delete_width - 4
+	local down_x = delete_x - action_gap - move_width
+	local up_x = down_x - action_gap - move_width
+	local text_width = math.max(50, up_x - 18)
+	local title_height = math.floor(h * 0.56)
+	self:_add_text(row, "title", title, 10, 0, text_width, title_height, tweak_data.menu.pd2_small_font_size, UI.text)
 	if subtitle and subtitle ~= "" then
 		self:_add_text(row, "subtitle", subtitle, 10, math.floor(h * 0.52), text_width, math.floor(h * 0.44), math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted)
 	end
@@ -257,28 +269,31 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 		base_color = UI.panel_alt
 	}
 
-	self:_add_button(
-		row,
-		loc("sblt_cus_save_manager_rename_slot"),
-		w - rename_width - delete_width - action_gap - 8,
-		4,
-		rename_width,
-		h - 8,
-		"rename_slot",
-		slot,
-		Color("293B49")
-	)
-	self:_add_button(
-		row,
-		"X",
-		w - delete_width - 4,
-		4,
-		delete_width,
-		h - 8,
-		"delete_slot",
-		slot,
-		Color("56343A")
-	)
+	-- The title has a dedicated hit area: one click selects the profile,
+	-- while a second click on the same title opens the rename input.
+	local title_hitbox = row:panel({
+		name = "slot_title_hitbox_" .. tostring(slot),
+		x = 10,
+		y = 0,
+		w = text_width,
+		h = title_height,
+		layer = 25
+	})
+	self._actions[#self._actions + 1] = {
+		panel = title_hitbox,
+		action = "slot_title",
+		data = slot
+	}
+
+	self:_add_button(row, "↑", up_x, 4, move_width, h - 8, "move_slot", {
+		slot = slot,
+		direction = -1
+	}, Color("293B49"), not can_move_up)
+	self:_add_button(row, "↓", down_x, 4, move_width, h - 8, "move_slot", {
+		slot = slot,
+		direction = 1
+	}, Color("293B49"), not can_move_down)
+	self:_add_button(row, "X", delete_x, 4, delete_width, h - 8, "delete_slot", slot, Color("56343A"))
 	return row
 end
 function SaveManagerGui:_add_add_slot_row(parent, x, y, w, h)
@@ -515,7 +530,13 @@ function SaveManagerGui:refresh()
 			if is_active then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_active") .. "]" end
 			if is_target then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_target") .. "]" end
 			local slot_names = type(slots._sblt_cus_slot_names) == "table" and slots._sblt_cus_slot_names or {}
-			local slot_name = slot_names[slot] or (type(data._sblt_cus_slot_name) == "string" and data._sblt_cus_slot_name ~= "" and data._sblt_cus_slot_name) or loc("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(slot)})
+			local slot_name = slot_names[slot]
+			if type(slot_name) ~= "string" or slot_name:gsub("%s", "") == "" then
+				slot_name = type(data._sblt_cus_slot_name) == "string" and data._sblt_cus_slot_name or nil
+			end
+			if type(slot_name) ~= "string" or slot_name:gsub("%s", "") == "" then
+				slot_name = loc("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(slot)})
+			end
 			local title = loc("sblt_cus_save_manager_slot_display", {
 				SLOT = tostring(slot),
 				NAME = slot_name
@@ -536,7 +557,9 @@ function SaveManagerGui:refresh()
 				slot_area_y + (index - first) * slot_rows_h,
 				left_w - 16,
 				slot_row_height,
-				accent
+				accent,
+				index > 1,
+				index < #occupied_slots
 			)
 		end
 	end
@@ -752,6 +775,10 @@ function SaveManagerGui:_handle_action(action)
 		end
 	elseif action.action == "rename_slot" then
 		save_manager:_save_manager_rename_slot(data)
+	elseif action.action == "move_slot" then
+		if type(data) == "table" then
+			save_manager:_save_manager_move_slot(data.slot, data.direction)
+		end
 	elseif action.action == "delete_slot" then
 		save_manager:_save_manager_delete_slot(data)
 	elseif action.action == "add_slot" then
@@ -822,9 +849,35 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 
 	local action = self:_find_action(x, y)
 	if action then
+		if action.action == "slot_title" then
+			local now = manager_time()
+			local previous = self._last_slot_title_click
+			if previous and previous.slot == action.data and now - previous.time <= 0.4 then
+				self._last_slot_title_click = nil
+				local save_manager = manager()
+				if save_manager then
+					save_manager:_save_manager_rename_slot(action.data)
+				end
+			else
+				self._last_slot_title_click = {
+					slot = action.data,
+					time = now
+				}
+				local save_manager = manager()
+				if save_manager then
+					save_manager._save_manager_target_slot = action.data
+					self:refresh()
+				end
+			end
+			return true
+		end
+
+		self._last_slot_title_click = nil
 		self:_handle_action(action)
 		return true
 	end
+
+	self._last_slot_title_click = nil
 end
 
 function SaveManagerGui:mouse_clicked(o, button, x, y)
