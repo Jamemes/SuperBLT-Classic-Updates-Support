@@ -319,6 +319,199 @@ function SaveManagerGui:_add_add_slot_row(parent, x, y, w, h)
 	return row
 end
 
+function SaveManagerGui:_begin_slot_identifier_edit(data)
+	if self._slot_identifier_edit or type(data) ~= "table" or not alive(data.row) then
+		return false
+	end
+
+	if alive(data.title_text) then
+		data.title_text:hide()
+	end
+
+	local width = math.max(48, data.text_width or data.row:w() - 44)
+	local height = math.max(24, (data.height or data.row:h()) - 8)
+	local panel = data.row:panel({
+		x = 7,
+		y = 4,
+		w = width,
+		h = height,
+		layer = 25
+	})
+	panel:rect({color = UI.background, alpha = 1, layer = -1})
+	panel:rect({color = UI.accent, h = 1, layer = 1})
+	local text = panel:text({
+		x = 6,
+		y = 0,
+		w = width - 12,
+		h = height,
+		text = tostring(data.slot),
+		font = tweak_data.menu.pd2_medium_font,
+		font_size = tweak_data.menu.pd2_small_font_size,
+		color = UI.text,
+		align = "left",
+		vertical = "center",
+		layer = 2
+	})
+	local length = utf8.len(text:text())
+	text:set_selection(length, length)
+	local caret = panel:rect({
+		name = "slot_identifier_caret",
+		x = 0,
+		y = 2,
+		w = 2,
+		h = height - 4,
+		color = UI.accent,
+		layer = 5
+	})
+
+	local active_menu = managers.menu and managers.menu:active_menu()
+	local menu_input = active_menu and active_menu.input
+	self._slot_identifier_edit = {
+		slot = data.slot,
+		panel = panel,
+		text = text,
+		caret = caret,
+		menu_input = menu_input
+	}
+
+	if menu_input then
+		menu_input:set_back_enabled(false)
+		menu_input:accept_input(false)
+		menu_input:deactivate_mouse()
+	end
+	self._ws:connect_keyboard(Input:keyboard())
+	panel:key_press(callback(self, self, "_slot_identifier_key_press"))
+	panel:enter_text(callback(self, self, "_slot_identifier_enter_text"))
+	panel:key_release(callback(self, self, "_slot_identifier_key_release"))
+	self:_update_slot_identifier_caret()
+	if managers.menu_component then
+		managers.menu_component:post_event("menu_enter")
+	end
+	return true
+end
+
+function SaveManagerGui:_update_slot_identifier_caret()
+	local edit = self._slot_identifier_edit
+	if not edit or not alive(edit.text) or not alive(edit.caret) then
+		return
+	end
+
+	local x, y, w, h = edit.text:selection_rect()
+	if utf8.len(edit.text:text()) == 0 then
+		x = edit.text:world_x()
+		y = edit.text:world_y()
+	end
+	h = edit.text:h()
+	edit.caret:set_world_shape(x, y + 2, math.max(2, w), math.max(1, h - 4))
+end
+
+function SaveManagerGui:_slot_identifier_enter_text(o, value)
+	local edit = self._slot_identifier_edit
+	if not edit or type(value) ~= "string" then
+		return
+	end
+
+	value = value:gsub("[%c]", "")
+	local current_length = utf8.len(edit.text:text())
+	local max_length = 48
+	if current_length >= max_length then
+		return
+	end
+	value = utf8.sub(value, 1, max_length - current_length)
+	edit.text:replace_text(value)
+	self:_update_slot_identifier_caret()
+end
+
+function SaveManagerGui:_slot_identifier_key_press(o, key)
+	local edit = self._slot_identifier_edit
+	if not edit then
+		return
+	end
+
+	if key == Idstring("enter") then
+		self:_finish_slot_identifier_edit(true)
+		return
+	elseif key == Idstring("esc") then
+		self:_finish_slot_identifier_edit(false)
+		return
+	end
+
+	local text = edit.text
+	local selection_start, selection_end = text:selection()
+	local length = utf8.len(text:text())
+
+	if key == Idstring("backspace") then
+		if selection_start == selection_end and selection_start > 0 then
+			text:set_selection(selection_start - 1, selection_end)
+		end
+		text:replace_text("")
+	elseif key == Idstring("delete") then
+		if selection_start == selection_end and selection_start < length then
+			text:set_selection(selection_start, selection_end + 1)
+		end
+		text:replace_text("")
+	elseif key == Idstring("left") then
+		if selection_start < selection_end then
+			text:set_selection(selection_start, selection_start)
+		elseif selection_start > 0 then
+			text:set_selection(selection_start - 1, selection_start - 1)
+		end
+	elseif key == Idstring("right") then
+		if selection_start < selection_end then
+			text:set_selection(selection_end, selection_end)
+		elseif selection_start < length then
+			text:set_selection(selection_start + 1, selection_start + 1)
+		end
+	elseif key == Idstring("home") then
+		text:set_selection(0, 0)
+	elseif key == Idstring("end") then
+		text:set_selection(length, length)
+	elseif key == Idstring("insert") then
+		local clipboard = Application:get_clipboard() or ""
+		text:replace_text(utf8.sub(clipboard:gsub("[%c]", ""), 1, 48))
+	end
+	self:_update_slot_identifier_caret()
+end
+
+function SaveManagerGui:_slot_identifier_key_release(o, key)
+	-- Character input is delivered through the panel's enter_text callback.
+end
+
+function SaveManagerGui:_finish_slot_identifier_edit(commit)
+	local edit = self._slot_identifier_edit
+	if not edit then
+		return false
+	end
+
+	local new_id = edit.text:text()
+	self._slot_identifier_edit = nil
+	self._ws:disconnect_keyboard()
+	if alive(edit.panel) then
+		edit.panel:key_press(nil)
+		edit.panel:enter_text(nil)
+		edit.panel:key_release(nil)
+	end
+
+	if edit.menu_input then
+		edit.menu_input:activate_mouse()
+		edit.menu_input:accept_input(true)
+		local save_manager = manager()
+		local back_enabled = not (save_manager
+			and type(save_manager._save_manager_requires_slot_selection) == "function"
+			and save_manager:_save_manager_requires_slot_selection())
+		edit.menu_input:set_back_enabled(back_enabled)
+	end
+	if managers.menu_component then
+		managers.menu_component:post_event("menu_exit")
+	end
+
+	if commit then
+		manager():_save_manager_rename_slot(edit.slot, new_id)
+	end
+	self:refresh()
+	return true
+end
+
 function SaveManagerGui:_get_progress_slots(slots)
 	local indices = {}
 	for key, data in pairs(slots or {}) do
@@ -388,14 +581,14 @@ function SaveManagerGui:refresh()
 	local save_manager = manager()
 	local slots = Global.save_slots or {}
 	local progress_loaded = Global.savefile_manager and Global.savefile_manager.progress_loaded == true
-	local active_slot = progress_loaded and tonumber(slots.current_slot) or nil
+	local active_slot = progress_loaded and slots.current_slot or nil
 	local occupied_slots = self:_get_progress_slots(slots)
 	local selection_required = save_manager
 		and type(save_manager._save_manager_requires_slot_selection) == "function"
 		and save_manager:_save_manager_requires_slot_selection()
-	local target_slot = tonumber(save_manager._save_manager_target_slot) or active_slot
+	local target_slot = save_manager._save_manager_target_slot or active_slot
 	if not target_slot and not selection_required then
-		target_slot = occupied_slots[1] or 1
+		target_slot = occupied_slots[1]
 	end
 	local active_slot_label = active_slot and tostring(active_slot) or loc("sblt_cus_save_manager_no_active_slot")
 	local target_slot_label = target_slot and tostring(target_slot) or loc("sblt_cus_choose_slot")
@@ -460,8 +653,8 @@ function SaveManagerGui:refresh()
 		end
 	end
 
-	-- Progress slots: show only real profiles. The displayed index is the
-	-- exact numeric key in Global.save_slots and never the filtered row position.
+	-- Progress slots use their actual editable table keys as identifiers.
+	-- Empty placeholders are listed but initialized only after explicit loading.
 	local slots_panel = self:_add_section(
 		self._root,
 		loc("sblt_cus_save_manager_slots_header"),
@@ -479,14 +672,13 @@ function SaveManagerGui:refresh()
 
 	local slot_button_y = content_h - 68
 	local start_fresh_button_y = content_h - 35
-	local add_slot_button_height = 28
-	local add_slot_button_y_limit = content_h - 103
+	local add_slot_row_height = 36
+	local add_slot_y_limit = content_h - 103
 	local slot_area_y = 66
 	local slot_row_height = 36
 	local slot_rows_h = slot_row_height + 3
-	-- Reserve space for a full-width Add Slot button directly below the visible
-	-- profiles, then keep Load and Start Fresh as separate footer actions.
-	local slot_area_h = math.max(40, add_slot_button_y_limit - slot_area_y - add_slot_button_height - 7)
+	-- Reserve space for one Add Slot row, placed only after the final profile.
+	local slot_area_h = math.max(slot_rows_h, add_slot_y_limit - slot_area_y - add_slot_row_height - 7)
 	local slot_rows_per_page = math.max(1, math.floor(slot_area_h / slot_rows_h))
 	local slot_pages = math.max(1, math.ceil(#occupied_slots / slot_rows_per_page))
 	self._slot_page = math.max(1, math.min(tonumber(self._slot_page) or 1, slot_pages))
@@ -520,19 +712,16 @@ function SaveManagerGui:refresh()
 			local slot = occupied_slots[index]
 			local data = slots[slot]
 			local is_active = active_slot ~= nil and slot == active_slot
-			local is_target = target_slot ~= nil and slot == target_slot
+			local is_target = target_slot ~= nil and tostring(slot) == tostring(target_slot)
 			local markers = ""
 			if is_active then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_active") .. "]" end
 			if is_target then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_target") .. "]" end
-			local slot_names = type(slots._sblt_cus_slot_names) == "table" and slots._sblt_cus_slot_names or {}
-			local slot_name = slot_names[slot] or (type(data._sblt_cus_slot_name) == "string" and data._sblt_cus_slot_name ~= "" and data._sblt_cus_slot_name) or loc("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(slot)})
-			local title = loc("sblt_cus_save_manager_slot_display", {
-				SLOT = tostring(slot),
-				NAME = slot_name
-			}) .. markers
+			local title = tostring(slot) .. markers
 			local subtitle = data.game_version and tostring(data.game_version) or ""
 			if data.save_time then
 				subtitle = subtitle ~= "" and (subtitle .. "  |  " .. tostring(data.save_time)) or tostring(data.save_time)
+			elseif count_items(data) == 0 then
+				subtitle = loc("sblt_cus_save_manager_empty")
 			end
 			local accent = is_active and UI.green or (is_target and UI.accent or UI.blue)
 			self:_add_slot_row(
@@ -550,22 +739,14 @@ function SaveManagerGui:refresh()
 	end
 
 	local visible_slot_count = math.min(#occupied_slots - (self._slot_page - 1) * slot_rows_per_page, slot_rows_per_page)
-	local add_slot_y = slot_area_y + math.max(visible_slot_count, 0) * slot_rows_h + 3
-	if #occupied_slots == 0 then
-		add_slot_y = slot_area_y + 76
+	local is_last_slot_page = self._slot_page == slot_pages
+	if is_last_slot_page then
+		local add_slot_y = slot_area_y + visible_slot_count * slot_rows_h + 3
+		if #occupied_slots == 0 then
+			add_slot_y = slot_area_y + 68
+		end
+		self:_add_add_slot_row(slots_panel, 8, add_slot_y, left_w - 16, add_slot_row_height)
 	end
-	add_slot_y = math.min(add_slot_y, add_slot_button_y_limit)
-	self:_add_button(
-		slots_panel,
-		loc("sblt_cus_save_manager_add_slot"),
-		8,
-		add_slot_y,
-		left_w - 16,
-		add_slot_button_height,
-		"add_slot",
-		nil,
-		Color("245247")
-	)
 
 	local load_label = target_slot and loc("sblt_cus_save_manager_load_selected") or loc("sblt_cus_choose_slot")
 	self:_add_button(
@@ -756,20 +937,21 @@ end
 
 function SaveManagerGui:_handle_action(action)
 	local save_manager = manager()
-	local target_slot = tonumber(save_manager._save_manager_target_slot)
+	local target_slot = save_manager._save_manager_target_slot
 	local data = action.data
 
 	if action.action == "select_slot" then
-		save_manager._save_manager_target_slot = tonumber(data) or target_slot
+		save_manager._save_manager_target_slot = data
 		self:refresh()
+	elseif action.action == "edit_slot_id" then
+		save_manager._save_manager_target_slot = data.slot
+		self:_begin_slot_identifier_edit(data)
 	elseif action.action == "load_slot" then
 		if target_slot then
 			save_manager:_save_manager_load_selected_slot(target_slot)
 		end
-	elseif action.action == "rename_slot" then
-		save_manager:_save_manager_rename_slot(tonumber(data))
 	elseif action.action == "delete_slot" then
-		save_manager:_save_manager_delete_slot(tonumber(data))
+		save_manager:_save_manager_delete_slot(data)
 	elseif action.action == "add_slot" then
 		save_manager:_save_manager_add_slot()
 	elseif action.action == "fresh_slot" then
@@ -804,6 +986,9 @@ function SaveManagerGui:_handle_action(action)
 end
 
 function SaveManagerGui:mouse_moved(button, x, y)
+	if self._slot_identifier_edit then
+		return true, "arrow"
+	end
 	local used, pointer = SaveManagerGui.super.mouse_moved(self, button, x, y)
 	if used then return used, pointer end
 	if managers.menu_scene and managers.menu_scene:input_focus() then return false end
@@ -832,6 +1017,9 @@ function SaveManagerGui:mouse_moved(button, x, y)
 end
 
 function SaveManagerGui:mouse_pressed(button, x, y)
+	if self._slot_identifier_edit then
+		return true
+	end
 	SaveManagerGui.super.mouse_pressed(self, button, x, y)
 	if button ~= LEFT_MOUSE then return end
 	if managers.menu_scene and managers.menu_scene:input_focus() then return false end
