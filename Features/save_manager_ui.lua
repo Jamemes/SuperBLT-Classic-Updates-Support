@@ -730,6 +730,8 @@ end
 
 function SavefileManager:_save_manager_import(source_slot, target_slot)
 	local close_after_load = self:_save_manager_requires_slot_selection()
+	local existing_target = Global and Global.save_slots and Global.save_slots[target_slot]
+	local preserved_slot_name = type(existing_target) == "table" and existing_target._sblt_cus_slot_name or nil
 	local source_name = string.format("save%03d.sav", source_slot)
 	managers.system_menu:show({
 		title = loc("sblt_cus_save_manager_import_title"),
@@ -748,6 +750,12 @@ function SavefileManager:_save_manager_import(source_slot, target_slot)
 					Global.savefile_manager.progress_loaded = true
 					self._save_manager_target_slot = target_slot
 					self:_load(source_slot, function()
+						local imported_data = Global.save_slots and Global.save_slots[target_slot]
+						if type(imported_data) == "table" then
+							imported_data._sblt_cus_slot_name = preserved_slot_name or default_slot_name(target_slot)
+							self._save_manager_metadata_dirty = true
+							self:_save()
+						end
 						self._save_manager_startup_notice = nil
 						self._save_manager_error_status = nil
 						self._save_manager_retry_slot = nil
