@@ -348,8 +348,7 @@ function SaveManagerGui:refresh()
 	local occupied_slots = self:_get_progress_slots(slots)
 	local target_slot = tonumber(save_manager._save_manager_target_slot) or active_slot or occupied_slots[1] or 1
 	local active_slot_label = active_slot and tostring(active_slot) or loc("sblt_cus_save_manager_no_active_slot")
-	local max_slots = tonumber(save_manager.max_slots) or 999
-	target_slot = math.max(1, math.min(max_slots, target_slot))
+	target_slot = math.max(1, target_slot)
 	save_manager._save_manager_target_slot = target_slot
 
 	local width = self._root:w()
