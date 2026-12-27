@@ -1039,6 +1039,9 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 end
 
 function SaveManagerGui:mouse_clicked(o, button, x, y)
+	if self._slot_identifier_edit then
+		return true
+	end
 	local save_manager = manager()
 	local exit_button = self._startup_exit_button
 	if exit_button and alive(exit_button) and exit_button:inside(x, y)
@@ -1056,7 +1059,7 @@ function SaveManagerGui:mouse_released(button, x, y)
 end
 
 function SaveManagerGui:_scroll_list(direction, x, y)
-	if not alive(self._root) or not self._root:inside(x, y) then
+	if self._slot_identifier_edit or not alive(self._root) or not self._root:inside(x, y) then
 		return
 	end
 
