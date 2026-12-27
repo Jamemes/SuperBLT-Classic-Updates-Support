@@ -474,16 +474,22 @@ function SaveManagerGui:_slot_identifier_key_press(o, key)
 		text:set_selection(0, 0)
 	elseif key == Idstring("end") then
 		text:set_selection(length, length)
-	elseif key == Idstring("insert") then
+	elseif key == Idstring("a") and self._slot_identifier_ctrl then
+		text:set_selection(0, length)
+	elseif key == Idstring("insert") or (key == Idstring("v") and self._slot_identifier_ctrl) then
 		local clipboard = Application:get_clipboard() or ""
 		self:_replace_slot_identifier_text(clipboard)
 		return
+	elseif key == Idstring("left ctrl") or key == Idstring("right ctrl") then
+		self._slot_identifier_ctrl = true
 	end
 	self:_update_slot_identifier_caret()
 end
 
 function SaveManagerGui:_slot_identifier_key_release(o, key)
-	-- Character input is delivered through the panel's enter_text callback.
+	if key == Idstring("left ctrl") or key == Idstring("right ctrl") then
+		self._slot_identifier_ctrl = false
+	end
 end
 
 function SaveManagerGui:_finish_slot_identifier_edit(commit)
@@ -494,6 +500,7 @@ function SaveManagerGui:_finish_slot_identifier_edit(commit)
 
 	local new_id = edit.text:text()
 	self._slot_identifier_edit = nil
+	self._slot_identifier_ctrl = nil
 	self._ws:disconnect_keyboard()
 	if alive(edit.panel) then
 		edit.panel:key_press(nil)
