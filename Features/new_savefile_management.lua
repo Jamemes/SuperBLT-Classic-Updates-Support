@@ -273,7 +273,6 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 	-- first matching logical slot in ascending order. Only require manual
 	-- selection when no slot contains the current matchmaking key.
 	if not progress_port and not self._local_restore_busy then
-		local max_slots = tonumber(self.max_slots) or 10
 		local preferred_data = Global.save_slots[initial_slot]
 		local version_matched
 
@@ -729,7 +728,7 @@ function SavefileManager:_save(_, _, save_system)
 			data = {Global.save_slots}
 		}, function(_, result_data)
 			local result = type(result_data) == "table" and result_data[self.PROGRESS_SLOT]
-			if result and result.status == "OK" and not suppress_local_backup and type(self._schedule_local_periodic_backups) == "function" then
+			if result and result.status == "OK" and not metadata_only and not suppress_local_backup and type(self._schedule_local_periodic_backups) == "function" then
 				local backup_ok, backup_error = pcall(self._schedule_local_periodic_backups, self)
 				if not backup_ok and BLT and BLT.Log then
 					BLT:Log(LogLevel.ERROR, "[SBLT CUS Save Backup] backup after save failed: " .. tostring(backup_error))
@@ -749,7 +748,7 @@ function SavefileManager:_save(_, _, save_system)
 			local status_ok, status = pcall(function()
 				return table.get_key(SaveData, result_data:status())
 			end)
-			if status_ok and status == "OK" and not suppress_local_backup and type(self._schedule_local_periodic_backups) == "function" then
+			if status_ok and status == "OK" and not metadata_only and not suppress_local_backup and type(self._schedule_local_periodic_backups) == "function" then
 				local backup_ok, backup_error = pcall(self._schedule_local_periodic_backups, self)
 				if not backup_ok and BLT and BLT.Log then
 					BLT:Log(LogLevel.ERROR, "[SBLT CUS Save Backup] backup after save failed: " .. tostring(backup_error))
