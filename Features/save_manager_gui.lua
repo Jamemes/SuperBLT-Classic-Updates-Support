@@ -470,7 +470,8 @@ function SaveManagerGui:refresh()
 			local markers = ""
 			if is_active then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_active") .. "]" end
 			if is_target then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_target") .. "]" end
-			local slot_name = type(data._sblt_cus_slot_name) == "string" and data._sblt_cus_slot_name ~= "" and data._sblt_cus_slot_name or loc("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(slot)})
+			local slot_names = type(slots._sblt_cus_slot_names) == "table" and slots._sblt_cus_slot_names or {}
+			local slot_name = slot_names[slot] or (type(data._sblt_cus_slot_name) == "string" and data._sblt_cus_slot_name ~= "" and data._sblt_cus_slot_name) or loc("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(slot)})
 			local title = loc("sblt_cus_save_manager_slot_display", {
 				SLOT = tostring(slot),
 				NAME = slot_name
