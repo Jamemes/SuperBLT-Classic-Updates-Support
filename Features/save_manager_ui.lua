@@ -92,8 +92,13 @@ local function default_slot_name(slot)
 	return loc("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(slot)})
 end
 
-local function get_slot_name(data, slot)
-	local name = type(data) == "table" and data._sblt_cus_slot_name
+local function get_slot_name(slots, data, slot)
+	local names = type(slots) == "table" and slots._sblt_cus_slot_names
+	local name = type(names) == "table" and names[slot]
+	if type(name) ~= "string" or name:gsub("%s", "") == "" then
+		-- Read the earlier per-profile field during migration from development builds.
+		name = type(data) == "table" and data._sblt_cus_slot_name
+	end
 	if type(name) ~= "string" or name:gsub("%s", "") == "" then
 		return default_slot_name(slot)
 	end
@@ -480,7 +485,7 @@ function SavefileManager:_save_manager_rename_slot(target_slot)
 		return false
 	end
 
-	local current_name = get_slot_name(data, slot)
+	local current_name = get_slot_name(slots, data, slot)
 	if not managers.system_menu or type(managers.system_menu.show_keyboard_input) ~= "function" then
 		log_manager("keyboard input dialog is unavailable; could not rename slot " .. tostring(slot), true)
 		return false
@@ -510,7 +515,9 @@ function SavefileManager:_save_manager_rename_slot(target_slot)
 				return
 			end
 
-			current_data._sblt_cus_slot_name = name
+			current_slots._sblt_cus_slot_names = type(current_slots._sblt_cus_slot_names) == "table" and current_slots._sblt_cus_slot_names or {}
+			current_slots._sblt_cus_slot_names[slot] = name
+			current_data._sblt_cus_slot_name = nil
 			self._save_manager_metadata_dirty = true
 			self:_save()
 			self:_save_manager_refresh()
@@ -551,7 +558,9 @@ function SavefileManager:_save_manager_add_slot()
 						if type(data) ~= "table" then
 							error("new progress slot was not initialized")
 						end
-						data._sblt_cus_slot_name = default_slot_name(target_slot)
+						Global.save_slots._sblt_cus_slot_names = type(Global.save_slots._sblt_cus_slot_names) == "table" and Global.save_slots._sblt_cus_slot_names or {}
+						Global.save_slots._sblt_cus_slot_names[target_slot] = default_slot_name(target_slot)
+						data._sblt_cus_slot_name = nil
 						self._save_manager_target_slot = target_slot
 						self._save_manager_metadata_dirty = true
 						self:_save()
@@ -592,7 +601,7 @@ function SavefileManager:_save_manager_delete_slot(target_slot)
 		return false
 	end
 
-	local slot_name = get_slot_name(data, slot)
+	local slot_name = get_slot_name(slots, data, slot)
 	managers.system_menu:show({
 		title = loc("sblt_cus_save_manager_delete_slot_title"),
 		text = loc("sblt_cus_save_manager_delete_slot_confirm", {
@@ -611,6 +620,9 @@ function SavefileManager:_save_manager_delete_slot(target_slot)
 
 					local was_active = tonumber(current_slots.current_slot) == slot
 					current_slots[slot] = nil
+					if type(current_slots._sblt_cus_slot_names) == "table" then
+						current_slots._sblt_cus_slot_names[slot] = nil
+					end
 					self._save_manager_metadata_dirty = true
 
 					local remaining = get_occupied_slot_indices(current_slots)
@@ -754,8 +766,10 @@ end
 
 function SavefileManager:_save_manager_import(source_slot, target_slot)
 	local close_after_load = self:_save_manager_requires_slot_selection()
-	local existing_target = Global and Global.save_slots and Global.save_slots[target_slot]
-	local preserved_slot_name = type(existing_target) == "table" and existing_target._sblt_cus_slot_name or nil
+	local existing_slots = Global and Global.save_slots
+	local existing_target = type(existing_slots) == "table" and existing_slots[target_slot]
+	local existing_names = type(existing_slots) == "table" and existing_slots._sblt_cus_slot_names
+	local preserved_slot_name = type(existing_names) == "table" and existing_names[target_slot] or (type(existing_target) == "table" and existing_target._sblt_cus_slot_name or nil)
 	local source_name = string.format("save%03d.sav", source_slot)
 	managers.system_menu:show({
 		title = loc("sblt_cus_save_manager_import_title"),
@@ -776,7 +790,9 @@ function SavefileManager:_save_manager_import(source_slot, target_slot)
 					self:_load(source_slot, function()
 						local imported_data = Global.save_slots and Global.save_slots[target_slot]
 						if type(imported_data) == "table" then
-							imported_data._sblt_cus_slot_name = preserved_slot_name or default_slot_name(target_slot)
+							Global.save_slots._sblt_cus_slot_names = type(Global.save_slots._sblt_cus_slot_names) == "table" and Global.save_slots._sblt_cus_slot_names or {}
+							Global.save_slots._sblt_cus_slot_names[target_slot] = preserved_slot_name or imported_data._sblt_cus_slot_name or default_slot_name(target_slot)
+							imported_data._sblt_cus_slot_name = nil
 							self._save_manager_metadata_dirty = true
 							self:_save()
 						end
