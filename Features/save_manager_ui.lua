@@ -739,8 +739,6 @@ end
 
 function SavefileManager:_save_manager_import(source_slot, target_slot)
 	local close_after_load = self:_save_manager_requires_slot_selection()
-	local existing_slots = Global and Global.save_slots
-	local existing_target = type(existing_slots) == "table" and existing_slots[target_slot]
 	local source_name = string.format("save%03d.sav", source_slot)
 	managers.system_menu:show({
 		title = loc("sblt_cus_save_manager_import_title"),
