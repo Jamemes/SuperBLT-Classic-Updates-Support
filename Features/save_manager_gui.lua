@@ -143,6 +143,7 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 	end
 
 	self._import_page = 1
+	self._slot_page = 1
 	self._backup_page_by_kind = {daily = 1, weekly = 1, monthly = 1}
 	self._actions = {}
 	self._hovered_action = nil
@@ -219,6 +220,78 @@ function SaveManagerGui:_add_row(parent, title, subtitle, x, y, w, h, action, da
 	return row
 end
 
+function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h, accent)
+	local row = parent:panel({
+		x = x, y = y, w = w, h = h,
+		layer = 10
+	})
+	local background = row:rect({
+		color = UI.panel_alt,
+		alpha = 1,
+		layer = -1
+	})
+	row:rect({
+		x = 0, y = 0, w = 3, h = h,
+		color = accent or UI.accent,
+		layer = 1
+	})
+
+	local delete_width = 27
+	local rename_width = 60
+	local action_gap = 4
+	local text_width = w - rename_width - delete_width - action_gap * 2 - 25
+	self:_add_text(row, "title", title, 10, 0, text_width, math.floor(h * 0.56), tweak_data.menu.pd2_small_font_size, UI.text)
+	if subtitle and subtitle ~= "" then
+		self:_add_text(row, "subtitle", subtitle, 10, math.floor(h * 0.52), text_width, math.floor(h * 0.44), math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted)
+	end
+
+	-- Register the row before its child buttons. _find_action walks in reverse,
+	-- so Rename/Delete receive clicks without the slot-selection hitbox masking them.
+	self._actions[#self._actions + 1] = {
+		panel = row,
+		background = background,
+		action = "select_slot",
+		data = slot,
+		base_color = UI.panel_alt
+	}
+
+	self:_add_button(
+		row,
+		loc("sblt_cus_save_manager_rename_slot"),
+		w - rename_width - delete_width - action_gap - 8,
+		4,
+		rename_width,
+		h - 8,
+		"rename_slot",
+		slot,
+		Color("293B49")
+	)
+	self:_add_button(
+		row,
+		"X",
+		w - delete_width - 4,
+		4,
+		delete_width,
+		h - 8,
+		"delete_slot",
+		slot,
+		Color("56343A")
+	)
+	return row
+end
+
+function SaveManagerGui:_get_progress_slots(slots)
+	local indices = {}
+	for key, data in pairs(slots or {}) do
+		local slot = tonumber(key)
+		if slot and slot > 0 and slot == math.floor(slot) and type(data) == "table" and count_items(data) > 0 then
+			table.insert(indices, slot)
+		end
+	end
+	table.sort(indices)
+	return indices
+end
+
 function SaveManagerGui:_add_section(parent, title, x, y, w, h, description)
 	local panel = parent:panel({
 		x = x, y = y, w = w, h = h,
@@ -274,7 +347,8 @@ function SaveManagerGui:refresh()
 	local active_slot = progress_loaded and tonumber(slots.current_slot) or nil
 	local target_slot = tonumber(save_manager._save_manager_target_slot) or active_slot or 1
 	local active_slot_label = active_slot and tostring(active_slot) or loc("sblt_cus_save_manager_no_active_slot")
-	local max_slots = tonumber(save_manager.max_slots) or 10
+	local occupied_slots = self:_get_progress_slots(slots)
+	local max_slots = tonumber(save_manager.max_slots) or 999
 	target_slot = math.max(1, math.min(max_slots, target_slot))
 	save_manager._save_manager_target_slot = target_slot
 
@@ -337,42 +411,93 @@ function SaveManagerGui:refresh()
 		end
 	end
 
-	-- Progress slots
-	local slots_panel = self:_add_section(self._root, loc("sblt_cus_save_manager_slots_header"), margin, content_y, left_w, content_h)
+	-- Progress slots: show only real profiles. The displayed index is the
+	-- exact numeric key in Global.save_slots and never the filtered row position.
+	local slots_panel = self:_add_section(
+		self._root,
+		loc("sblt_cus_save_manager_slots_header"),
+		margin,
+		content_y,
+		left_w,
+		content_h,
+		loc("sblt_cus_save_manager_slots_help")
+	)
 	local slot_summary = loc("sblt_cus_save_manager_slot_summary", {
 		ACTIVE = active_slot_label,
 		TARGET = tostring(target_slot)
 	})
-	self:_add_text(slots_panel, "slot_summary", slot_summary, 10, 31, left_w - 20, 22, tweak_data.menu.pd2_small_font_size, UI.muted)
+	self:_add_text(slots_panel, "slot_summary", slot_summary, 10, 44, left_w - 108, 18, math.max(11, tweak_data.menu.pd2_small_font_size - 3), UI.muted)
 
-	local slot_button_y = content_h - 83
-	local slot_area_y = 58
-	local slot_area_h = math.max(70, slot_button_y - slot_area_y - 8)
-	local slot_row_h = math.min(ROW_HEIGHT, math.floor(slot_area_h / math.max(1, max_slots)))
-	for slot = 1, max_slots do
-		local data = slots[slot]
-		local is_filled = type(data) == "table" and count_items(data) > 0
-		local is_active = active_slot ~= nil and slot == active_slot
-		local is_target = slot == target_slot
-		local markers = ""
-		if is_active then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_active") .. "]" end
-		if is_target then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_target") .. "]" end
-		local title = string.format("%s %02d%s", loc("sblt_cus_save_manager_slot_prefix"), slot, markers)
-		local subtitle = loc("sblt_cus_save_manager_empty")
-		local accent = UI.muted
-		if is_filled then
-			subtitle = data.game_version and tostring(data.game_version) or ""
+	local slot_button_y = content_h - 68
+	local slot_area_y = 66
+	local slot_area_h = math.max(40, slot_button_y - slot_area_y - 7)
+	local slot_row_height = 36
+	local slot_rows_h = slot_row_height + 3
+	local slot_rows_per_page = math.max(1, math.floor(slot_area_h / slot_rows_h))
+	local slot_pages = math.max(1, math.ceil(#occupied_slots / slot_rows_per_page))
+	self._slot_page = math.max(1, math.min(tonumber(self._slot_page) or 1, slot_pages))
+	self._slot_page_count = slot_pages
+	self._slot_rows_per_page = slot_rows_per_page
+
+	if slot_pages > 1 then
+		self:_add_button(slots_panel, "<", left_w - 94, 42, 24, 22, "page_slots", -1, Color("263744"))
+		self:_add_text(slots_panel, "slot_page", string.format("%d/%d", self._slot_page, slot_pages), left_w - 68, 42, 38, 22, math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted, "center")
+		self:_add_button(slots_panel, ">", left_w - 29, 42, 21, 22, "page_slots", 1, Color("263744"))
+	end
+
+	if #occupied_slots == 0 then
+		self:_add_text(
+			slots_panel,
+			"slot_list_empty",
+			loc("sblt_cus_save_manager_no_progress_slots"),
+			12,
+			slot_area_y + 18,
+			left_w - 24,
+			52,
+			math.max(12, tweak_data.menu.pd2_small_font_size - 2),
+			UI.muted,
+			"center",
+			true
+		)
+	else
+		local first = (self._slot_page - 1) * slot_rows_per_page + 1
+		local last = math.min(#occupied_slots, first + slot_rows_per_page - 1)
+		for index = first, last do
+			local slot = occupied_slots[index]
+			local data = slots[slot]
+			local is_active = active_slot ~= nil and slot == active_slot
+			local is_target = slot == target_slot
+			local markers = ""
+			if is_active then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_active") .. "]" end
+			if is_target then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_target") .. "]" end
+			local slot_name = type(data._sblt_cus_slot_name) == "string" and data._sblt_cus_slot_name or loc("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(slot)})
+			local title = loc("sblt_cus_save_manager_slot_display", {
+				SLOT = tostring(slot),
+				NAME = slot_name
+			}) .. markers
+			local subtitle = data.game_version and tostring(data.game_version) or ""
 			if data.save_time then
 				subtitle = subtitle ~= "" and (subtitle .. "  |  " .. tostring(data.save_time)) or tostring(data.save_time)
 			end
-			if subtitle == "" then subtitle = loc("sblt_cus_save_manager_slot_filled_help") end
-			accent = is_active and UI.green or (is_target and UI.accent or UI.blue)
+			local accent = is_active and UI.green or (is_target and UI.accent or UI.blue)
+			self:_add_slot_row(
+				slots_panel,
+				slot,
+				title,
+				subtitle,
+				8,
+				slot_area_y + (index - first) * slot_rows_h,
+				left_w - 16,
+				slot_row_height,
+				accent
+			)
 		end
-		self:_add_row(slots_panel, title, subtitle, 8, slot_area_y + (slot - 1) * slot_row_h, left_w - 16, slot_row_h - 2, "select_slot", slot, accent)
 	end
 
-	self:_add_button(slots_panel, loc("sblt_cus_save_manager_load_selected"), 8, content_h - 77, left_w - 16, 32, "load_slot", target_slot, Color("245247"))
-	self:_add_button(slots_panel, loc("sblt_cus_save_manager_start_fresh"), 8, content_h - 39, left_w - 16, 30, "fresh_slot", target_slot, Color("49353A"))
+	local slot_button_width = math.floor((left_w - 22) / 2)
+	self:_add_button(slots_panel, loc("sblt_cus_save_manager_load_selected"), 8, slot_button_y, slot_button_width, 28, "load_slot", target_slot, Color("245247"))
+	self:_add_button(slots_panel, loc("sblt_cus_save_manager_add_slot"), 14 + slot_button_width, slot_button_y, left_w - slot_button_width - 22, 28, "add_slot", nil, Color("245247"))
+	self:_add_button(slots_panel, loc("sblt_cus_save_manager_start_fresh"), 8, content_h - 35, left_w - 16, 27, "fresh_slot", target_slot, Color("49353A"))
 
 	-- Native save imports.
 	local right_gap = 10
@@ -545,6 +670,12 @@ function SaveManagerGui:_handle_action(action)
 		self:refresh()
 	elseif action.action == "load_slot" then
 		save_manager:_save_manager_load_selected_slot(target_slot)
+	elseif action.action == "rename_slot" then
+		save_manager:_save_manager_rename_slot(tonumber(data))
+	elseif action.action == "delete_slot" then
+		save_manager:_save_manager_delete_slot(tonumber(data))
+	elseif action.action == "add_slot" then
+		save_manager:_save_manager_add_slot()
 	elseif action.action == "fresh_slot" then
 		save_manager:_save_manager_start_fresh(target_slot)
 	elseif action.action == "import" then
@@ -560,6 +691,9 @@ function SaveManagerGui:_handle_action(action)
 		save_manager:_save_manager_refresh_sources()
 	elseif action.action == "page_import" then
 		self._import_page = math.max(1, self._import_page + tonumber(data))
+		self:refresh()
+	elseif action.action == "page_slots" then
+		self._slot_page = math.max(1, math.min(self._slot_page + tonumber(data), self._slot_page_count or 1))
 		self:refresh()
 	elseif action.action == "page_backup" then
 		if type(data) == "table" and self._backup_page_by_kind[data.kind] then
@@ -648,6 +782,10 @@ function SaveManagerGui:_scroll_list(direction, x, y)
 	local backup_y = content_y + import_h + 10
 
 	if x < right_x then
+		if y >= content_y and y < content_y + content_h then
+			self._slot_page = math.max(1, math.min((self._slot_page or 1) + direction, self._slot_page_count or 1))
+			self:refresh()
+		end
 		return
 	elseif y >= backup_y then
 		local column_gap = 8
