@@ -166,6 +166,7 @@ local function migrate_save_slot_ids(save_slots)
 			if type(names[key]) ~= "string" or names[key] == "" then
 				if type(data._sblt_cus_slot_name) == "string" and data._sblt_cus_slot_name ~= "" then
 					names[key] = data._sblt_cus_slot_name
+					changed = true
 				end
 			end
 			data._sblt_cus_slot_name = nil
