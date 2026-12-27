@@ -354,7 +354,7 @@ function SaveManagerGui:_begin_slot_identifier_edit(data)
 		layer = 2
 	})
 	local length = utf8.len(text:text())
-	text:set_selection(length, length)
+	text:set_selection(0, length)
 	local caret = panel:rect({
 		name = "slot_identifier_caret",
 		x = 0,
