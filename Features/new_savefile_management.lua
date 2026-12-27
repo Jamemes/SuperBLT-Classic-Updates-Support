@@ -473,12 +473,30 @@ function SavefileManager:preserved_job_dialog(data)
 end
 
 function SavefileManager:_start_new_progress(target_slot, preserve_slots)
+	-- Save the currently active profile before changing the live manager state.
+	-- This is important when adding a profile from inside an already loaded game:
+	-- otherwise the new profile could inherit the current profile's progress.
+	local save_slots = Global and Global.save_slots
+	local active_slot = type(save_slots) == "table" and tonumber(save_slots.current_slot) or nil
+	local progress_loaded = Global and Global.savefile_manager and Global.savefile_manager.progress_loaded == true
+	if preserve_slots and active_slot and progress_loaded then
+		self:_save()
+	end
+
 	-- A failed first save load can leave Global.save_slots uninitialized.
-	-- For startup recovery, discard the broken profile; for an empty slot in
-	-- the manager, preserve the other logical slots and reset only the target.
+	-- For startup recovery, discard the broken container; for an empty slot in
+	-- the manager, preserve every other logical slot and reset only the target.
+	if managers.menu and type(managers.menu.do_clear_progress) == "function" then
+		local clear_ok, clear_error = pcall(managers.menu.do_clear_progress, managers.menu)
+		if not clear_ok then
+			error("could not clear live progress before creating a clean slot: " .. tostring(clear_error))
+		end
+	end
+
 	local slot = tonumber(target_slot) or 1
-	if preserve_slots and type(Global.save_slots) == "table" then
-		Global.save_slots.current_slot = slot
+	if preserve_slots and type(save_slots) == "table" then
+		save_slots.current_slot = slot
+		Global.save_slots = save_slots
 	else
 		Global.save_slots = {current_slot = slot}
 	end
@@ -486,7 +504,7 @@ function SavefileManager:_start_new_progress(target_slot, preserve_slots)
 	Global.savefile_manager.progress_loaded = false
 	self._empty_slot = nil
 
-	-- Use the same clean-progress initialization as the first-run clear action.
+	-- Save a clean snapshot after the live managers have been reset.
 	local new_data = {}
 	self:perform_save(new_data)
 	if new_data.UserManager then
