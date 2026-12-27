@@ -775,8 +775,8 @@ function SavefileManager:_save(_, _, save_system)
 		end, nil, "progress")
 	end
 
+	self:refresh_current_slot_name(true)
 	if not metadata_only then
-		self:refresh_current_slot_name(true)
 		self:show_icon(utf8.to_upper(managers.localization:text("savefile_saving")))
 	end
 end
@@ -940,16 +940,18 @@ function SavefileManager:current_slot(save_data, slot)
 	return string.format("%s     [Slot %s]", text, string.rep("0", math.max(2 - string.len(slot), 0)) .. slot)
 end
 
-function SavefileManager:refresh_current_slot_name(current_node)
-	local logic = managers.menu:active_menu() and managers.menu:active_menu().logic
+	function SavefileManager:refresh_current_slot_name(current_node)
+	local active_menu = managers.menu:active_menu()
+	local logic = active_menu and active_menu.logic
 	if logic then
 		local node = logic:get_node("options")
 		if node and node:parameters().name == "options" then
 			local item = node:item("current_slot")
 			if item then
-				local slot = Global.save_slots.current_slot
-				item:set_parameter("text_id", self:current_slot(Global.save_slots[slot], slot))
-				managers.menu:active_menu().logic:refresh_node()
+				local slot = Global.save_slots and tonumber(Global.save_slots.current_slot)
+				local text = slot and self:current_slot(Global.save_slots[slot], slot) or managers.localization:text("sblt_cus_save_manager_no_active_slot")
+				item:set_parameter("text_id", text)
+				logic:refresh_node()
 			end
 		end
 	end
