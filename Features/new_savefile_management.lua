@@ -3,7 +3,6 @@ SavefileManager.SAVE_SYSTEM = type(Steam) ~= "userdata" and "local_hdd" or "stea
 SavefileManager.PROGRESS_SLOT = 2013
 SavefileManager.BACKUP_SLOT = 2013
 SavefileManager._task_queue = {}
-SavefileManager.max_slots = 999
 
 local managers_list = {
 	"user",
