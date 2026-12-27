@@ -534,13 +534,15 @@ function SaveManagerGui:refresh()
 			if type(slot_name) ~= "string" or slot_name:gsub("%s", "") == "" then
 				slot_name = type(data._sblt_cus_slot_name) == "string" and data._sblt_cus_slot_name or nil
 			end
-			if type(slot_name) ~= "string" or slot_name:gsub("%s", "") == "" then
+			local has_custom_name = type(slot_name) == "string" and slot_name:gsub("%s", "") ~= ""
+			if not has_custom_name then
 				slot_name = loc("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(slot)})
 			end
-			local title = loc("sblt_cus_save_manager_slot_display", {
+			local slot_title = has_custom_name and loc("sblt_cus_save_manager_slot_display", {
 				SLOT = tostring(slot),
 				NAME = slot_name
-			}) .. markers
+			}) or slot_name
+			local title = slot_title .. markers
 			local subtitle = data.game_version and tostring(data.game_version) or ""
 			if data.save_time then
 				subtitle = subtitle ~= "" and (subtitle .. "  |  " .. tostring(data.save_time)) or tostring(data.save_time)
