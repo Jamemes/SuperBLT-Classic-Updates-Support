@@ -525,7 +525,7 @@ function SaveManagerGui:_get_progress_slots(slots)
 	local indices = {}
 	for key, data in pairs(slots or {}) do
 		local valid_key = (type(key) == "number" and key > 0 and key == math.floor(key))
-			or (type(key) == "string" and key ~= "" and key ~= "current_slot" and key ~= "_sblt_cus_slot_names")
+			or (type(key) == "string" and key ~= "" and tonumber(key) == nil and key ~= "current_slot" and key ~= "_sblt_cus_slot_names")
 		if valid_key and type(data) == "table" then
 			-- Include empty placeholders created by Add Slot.
 			table.insert(indices, key)
