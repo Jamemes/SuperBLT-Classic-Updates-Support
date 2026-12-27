@@ -928,7 +928,11 @@ function SavefileManager:current_slot(save_data, slot)
 		end
 	end
 
-	local slot_name = type(save_data) == "table" and save_data._sblt_cus_slot_name
+	local slot_names = Global and Global.save_slots and Global.save_slots._sblt_cus_slot_names
+	local slot_name = type(slot_names) == "table" and slot_names[tonumber(slot)]
+	if type(slot_name) ~= "string" or slot_name == "" then
+		slot_name = type(save_data) == "table" and save_data._sblt_cus_slot_name
+	end
 	if type(slot_name) == "string" and slot_name ~= "" then
 		text = slot_name .. "     |     " .. text
 	end
