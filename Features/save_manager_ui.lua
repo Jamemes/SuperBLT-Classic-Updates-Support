@@ -79,13 +79,12 @@ local function get_occupied_slot_indices(slots)
 	return indices
 end
 
-local function get_next_slot_index(slots, max_slots)
-	for slot = 1, tonumber(max_slots) or 999 do
-		if not slot_has_data(type(slots) == "table" and slots[slot] or nil) then
-			return slot
-		end
+local function get_next_slot_index(slots)
+	local slot = 1
+	while slot_has_data(type(slots) == "table" and slots[slot] or nil) do
+		slot = slot + 1
 	end
-	return nil
+	return slot
 end
 
 local function default_slot_name(slot)
@@ -534,7 +533,7 @@ function SavefileManager:_save_manager_add_slot()
 		Global.save_slots = slots
 	end
 
-	local target_slot = get_next_slot_index(slots, self.max_slots)
+	local target_slot = get_next_slot_index(slots)
 	if not target_slot then
 		managers.system_menu:show({
 			title = loc("sblt_cus_save_manager_title"),
@@ -645,7 +644,7 @@ function SavefileManager:_save_manager_delete_slot(target_slot)
 						current_slots.current_slot = nil
 						Global.savefile_manager = Global.savefile_manager or {}
 						Global.savefile_manager.progress_loaded = true
-						self._save_manager_target_slot = get_next_slot_index(current_slots, self.max_slots) or 1
+						self._save_manager_target_slot = get_next_slot_index(current_slots) or 1
 						local component = get_manager_component()
 						if component then
 							component._slot_page = 1
