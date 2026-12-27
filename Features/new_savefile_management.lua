@@ -3,7 +3,7 @@ SavefileManager.SAVE_SYSTEM = type(Steam) ~= "userdata" and "local_hdd" or "stea
 SavefileManager.PROGRESS_SLOT = 2013
 SavefileManager.BACKUP_SLOT = 2013
 SavefileManager._task_queue = {}
-SavefileManager.max_slots = 10
+SavefileManager.max_slots = 999
 
 local managers_list = {
 	"user",
@@ -280,13 +280,17 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 		if matchmake_key and type(preferred_data) == "table" and preferred_data.game_version == matchmake_key then
 			version_matched = initial_slot
 		else
-			for slot = 1, max_slots do
-				local slot_data = Global.save_slots[slot]
-				if matchmake_key and type(slot_data) == "table" and slot_data.game_version == matchmake_key then
-					version_matched = slot
-					break
+			local matching_slots = {}
+			for key, slot_data in pairs(Global.save_slots) do
+				local slot = tonumber(key)
+				if slot and slot > 0 and slot == math.floor(slot)
+					and matchmake_key and type(slot_data) == "table"
+					and slot_data.game_version == matchmake_key then
+					table.insert(matching_slots, slot)
 				end
 			end
+			table.sort(matching_slots)
+			version_matched = matching_slots[1]
 		end
 
 		if version_matched then
@@ -692,16 +696,25 @@ end
 
 function SavefileManager:_save(_, _, save_system)
 	local save_slots = Global and Global.save_slots
-	if type(save_slots) ~= "table" or save_slots.current_slot == nil then
+	if type(save_slots) ~= "table" then
+		return
+	end
+
+	local slot = tonumber(save_slots.current_slot)
+	local metadata_only = slot == nil
+	if metadata_only and not self._save_manager_metadata_dirty then
 		-- Startup is waiting for the player to select a progress slot.
 		return
 	end
 
-	local slot = save_slots.current_slot
-	save_slots[slot] = save_slots[slot] or {}
-	self:perform_save(save_slots[slot])
+	if not metadata_only then
+		save_slots[slot] = save_slots[slot] or {}
+		self:perform_save(save_slots[slot])
+	end
+
 	local suppress_local_backup = self._suppress_local_backup_once == true
 	self._suppress_local_backup_once = nil
+	self._save_manager_metadata_dirty = nil
 
 	if type(SaveGameManager) == "userdata" then
 		SaveGameManager:save({
@@ -894,6 +907,11 @@ function SavefileManager:current_slot(save_data, slot)
 		if save_data.game_version then
 			text = "(" .. save_data.game_version .. ")     " .. text
 		end
+	end
+
+	local slot_name = type(save_data) == "table" and save_data._sblt_cus_slot_name
+	if type(slot_name) == "string" and slot_name ~= "" then
+		text = slot_name .. "     |     " .. text
 	end
 
 	return string.format("%s     [Slot %s]", text, string.rep("0", math.max(2 - string.len(slot), 0)) .. slot)
