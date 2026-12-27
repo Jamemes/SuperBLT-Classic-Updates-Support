@@ -513,7 +513,7 @@ function SaveManagerGui:refresh()
 	local visible_slot_count = math.min(#occupied_slots - (self._slot_page - 1) * slot_rows_per_page, slot_rows_per_page)
 	local add_slot_y = slot_area_y + math.max(visible_slot_count, 0) * slot_rows_h + 3
 	if #occupied_slots == 0 then
-		add_slot_y = slot_area_y + 68
+		add_slot_y = slot_area_y + 76
 	end
 	add_slot_y = math.min(add_slot_y, add_slot_button_y_limit)
 	self:_add_button(
