@@ -66,7 +66,7 @@ local function is_slot_key(slot)
 	if type(slot) == "number" then
 		return slot > 0 and slot == math.floor(slot)
 	end
-	return type(slot) == "string" and slot ~= "" and slot ~= "current_slot" and slot ~= "_sblt_cus_slot_names"
+	return type(slot) == "string" and slot ~= "" and tonumber(slot) == nil and slot ~= "current_slot" and slot ~= "_sblt_cus_slot_names"
 end
 
 local function slot_exists(slots, slot)
@@ -486,7 +486,7 @@ function SavefileManager:_save_manager_rename_slot(old_slot_id, new_slot_id)
 	if utf8.len(new_id) > 48 then
 		new_id = utf8.sub(new_id, 1, 48)
 	end
-	if new_id == "current_slot" or new_id == "_sblt_cus_slot_names" then
+	if tonumber(new_id) ~= nil or new_id == "current_slot" or new_id == "_sblt_cus_slot_names" then
 		managers.system_menu:show({
 			title = loc("sblt_cus_save_manager_rename_slot_title"),
 			text = loc("sblt_cus_save_manager_invalid_slot_id"),
