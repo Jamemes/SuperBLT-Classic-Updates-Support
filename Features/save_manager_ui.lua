@@ -472,8 +472,11 @@ end
 function SavefileManager:_save_manager_rename_slot(target_slot)
 	local slots = Global and Global.save_slots
 	local slot = tonumber(target_slot)
-	local data = type(slots) == "table" and slots[slot]
-	if not slot or not slot_has_data(data) then
+	if not slot or type(slots) ~= "table" then
+		return false
+	end
+	local data = slots[slot]
+	if not slot_has_data(data) then
 		return false
 	end
 
@@ -581,8 +584,11 @@ end
 function SavefileManager:_save_manager_delete_slot(target_slot)
 	local slot = tonumber(target_slot)
 	local slots = Global and Global.save_slots
-	local data = type(slots) == "table" and slots[slot]
-	if not slot or not slot_has_data(data) then
+	if not slot or type(slots) ~= "table" then
+		return false
+	end
+	local data = slots[slot]
+	if not slot_has_data(data) then
 		return false
 	end
 
