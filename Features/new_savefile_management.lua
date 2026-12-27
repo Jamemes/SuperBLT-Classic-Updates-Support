@@ -627,7 +627,15 @@ function SavefileManager:_start_new_progress(target_slot, preserve_slots)
 		end
 	end
 
-	local slot = unique_save_slot_id(preserve_slots and save_slots or nil, target_slot or managers.localization:text("sblt_cus_save_manager_new_slot_default"))
+	local requested_slot = trim_slot_id(target_slot)
+	local slot
+	if preserve_slots and type(save_slots) == "table" and requested_slot ~= "" and type(save_slots[requested_slot]) == "table" then
+		-- The player explicitly selected an existing empty placeholder. Fill
+		-- that exact key rather than silently creating another profile.
+		slot = requested_slot
+	else
+		slot = unique_save_slot_id(preserve_slots and save_slots or nil, requested_slot ~= "" and requested_slot or managers.localization:text("sblt_cus_save_manager_new_slot_default"))
+	end
 	if preserve_slots and type(save_slots) == "table" then
 		save_slots[slot] = save_slots[slot] or {}
 		save_slots.current_slot = slot
