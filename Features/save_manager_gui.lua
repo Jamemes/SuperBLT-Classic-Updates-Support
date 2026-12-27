@@ -237,7 +237,7 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 	})
 
 	local delete_width = 27
-	local rename_width = 60
+	local rename_width = 78
 	local action_gap = 4
 	local text_width = w - rename_width - delete_width - action_gap * 2 - 25
 	self:_add_text(row, "title", title, 10, 0, text_width, math.floor(h * 0.56), tweak_data.menu.pd2_small_font_size, UI.text)
