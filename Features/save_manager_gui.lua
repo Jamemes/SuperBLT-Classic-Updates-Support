@@ -241,16 +241,14 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 	})
 
 	local delete_width = 27
-	local rename_width = 130
-	local action_gap = 4
-	local text_width = w - rename_width - delete_width - action_gap * 2 - 25
-	self:_add_text(row, "title", title, 10, 0, text_width, math.floor(h * 0.56), tweak_data.menu.pd2_small_font_size, UI.text)
+	local text_width = w - delete_width - 35
+	local title_text = self:_add_text(row, "title", tostring(slot), 10, 0, text_width, math.floor(h * 0.56), tweak_data.menu.pd2_small_font_size, UI.text)
 	if subtitle and subtitle ~= "" then
 		self:_add_text(row, "subtitle", subtitle, 10, math.floor(h * 0.52), text_width, math.floor(h * 0.44), math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted)
 	end
 
-	-- Register the row before its child buttons. _find_action walks in reverse,
-	-- so Rename/Delete receive clicks without the slot-selection hitbox masking them.
+	-- Clicking the row body selects it. Clicking its identifier edits the
+	-- actual table key in-place rather than a separate display label.
 	self._actions[#self._actions + 1] = {
 		panel = row,
 		background = background,
@@ -258,18 +256,22 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 		data = slot,
 		base_color = UI.panel_alt
 	}
+	local edit_hit_area = row:panel({
+		x = 6, y = 0, w = text_width + 8, h = h,
+		layer = 12
+	})
+	self._actions[#self._actions + 1] = {
+		panel = edit_hit_area,
+		action = "edit_slot_id",
+		data = {
+			slot = slot,
+			row = row,
+			title_text = title_text,
+			text_width = text_width,
+			height = h
+		}
+	}
 
-	self:_add_button(
-		row,
-		loc("sblt_cus_save_manager_rename_slot"),
-		w - rename_width - delete_width - action_gap - 8,
-		4,
-		rename_width,
-		h - 8,
-		"rename_slot",
-		slot,
-		Color("293B49")
-	)
 	self:_add_button(
 		row,
 		"X",
@@ -283,16 +285,53 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 	)
 	return row
 end
+function SaveManagerGui:_add_add_slot_row(parent, x, y, w, h)
+	local row = parent:panel({
+		x = x, y = y, w = w, h = h,
+		layer = 10
+	})
+	row:rect({
+		color = UI.panel_alt,
+		alpha = 1,
+		layer = -1
+	})
+	row:rect({
+		x = 0, y = 0, w = 3, h = h,
+		color = UI.accent,
+		layer = 1
+	})
+	self:_add_text(
+		row,
+		"add_slot_title",
+		loc("sblt_cus_save_manager_add_slot_row"),
+		10,
+		0,
+		w - 18,
+		h,
+		tweak_data.menu.pd2_small_font_size,
+		UI.text
+	)
+	self._actions[#self._actions + 1] = {
+		panel = row,
+		action = "add_slot",
+		base_color = UI.panel_alt
+	}
+	return row
+end
 
 function SaveManagerGui:_get_progress_slots(slots)
 	local indices = {}
 	for key, data in pairs(slots or {}) do
-		local slot = tonumber(key)
-		if slot and slot > 0 and slot == math.floor(slot) and type(data) == "table" and count_items(data) > 0 then
-			table.insert(indices, slot)
+		local valid_key = (type(key) == "number" and key > 0 and key == math.floor(key))
+			or (type(key) == "string" and key ~= "" and key ~= "current_slot" and key ~= "_sblt_cus_slot_names")
+		if valid_key and type(data) == "table" then
+			-- Include empty placeholders created by Add Slot.
+			table.insert(indices, key)
 		end
 	end
-	table.sort(indices)
+	table.sort(indices, function(a, b)
+		return utf8.to_lower(tostring(a)) < utf8.to_lower(tostring(b))
+	end)
 	return indices
 end
 
