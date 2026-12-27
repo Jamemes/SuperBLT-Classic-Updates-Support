@@ -758,8 +758,10 @@ function SavefileManager:_save(_, _, save_system)
 		end, nil, "progress")
 	end
 
-	self:refresh_current_slot_name(true)
-	self:show_icon(utf8.to_upper(managers.localization:text("savefile_saving")))
+	if not metadata_only then
+		self:refresh_current_slot_name(true)
+		self:show_icon(utf8.to_upper(managers.localization:text("savefile_saving")))
+	end
 end
 
 function SavefileManager:port_confirm_dialog(result_data, slot)
