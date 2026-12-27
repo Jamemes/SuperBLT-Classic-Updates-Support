@@ -76,6 +76,135 @@ local slot_names = {
 	[12] = "VR Settings",
 }
 
+local function trim_slot_id(value)
+	return tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
+end
+
+local function is_reserved_slot_key(key)
+	return key == "current_slot" or key == "_sblt_cus_slot_names"
+end
+
+local function is_slot_key(key)
+	if type(key) == "number" then
+		return key > 0 and key == math.floor(key)
+	end
+	return type(key) == "string" and key ~= "" and not is_reserved_slot_key(key)
+end
+
+local function get_save_slot_keys(save_slots)
+	local keys = {}
+	if type(save_slots) ~= "table" then
+		return keys
+	end
+
+	for key, data in pairs(save_slots) do
+		if is_slot_key(key) and type(data) == "table" then
+			table.insert(keys, key)
+		end
+	end
+
+	table.sort(keys, function(a, b)
+		return utf8.to_lower(tostring(a)) < utf8.to_lower(tostring(b))
+	end)
+	return keys
+end
+
+-- Convert legacy numeric profile keys into editable string identifiers.
+-- Existing custom names become the new table keys, so no display-only index
+-- remains between the visible name and the actual save_slots key.
+local function migrate_save_slot_ids(save_slots)
+	if type(save_slots) ~= "table" then
+		return false
+	end
+
+	local legacy_names = type(save_slots._sblt_cus_slot_names) == "table" and save_slots._sblt_cus_slot_names or {}
+	local current_slot = save_slots.current_slot
+	local numeric_slots = {}
+	local used_ids = {}
+	local key_mapping = {}
+
+	for key, data in pairs(save_slots) do
+		if type(data) == "table" and type(key) == "string" and is_slot_key(key) and not tonumber(key) then
+			used_ids[key] = true
+		end
+	end
+
+	for key, data in pairs(save_slots) do
+		local numeric_key = type(key) == "number" and key or (type(key) == "string" and tonumber(key) or nil)
+		if type(data) == "table" and numeric_key and numeric_key > 0 and numeric_key == math.floor(numeric_key) then
+			table.insert(numeric_slots, {key = key, number = numeric_key, data = data})
+		end
+	end
+
+	table.sort(numeric_slots, function(a, b)
+		return a.number < b.number
+	end)
+
+	local changed = false
+	for _, entry in ipairs(numeric_slots) do
+		local old_key = entry.key
+		local data = entry.data
+		local preferred_id = legacy_names[old_key] or legacy_names[entry.number] or (type(data._sblt_cus_slot_name) == "string" and data._sblt_cus_slot_name)
+		if type(preferred_id) ~= "string" or trim_slot_id(preferred_id) == "" then
+			preferred_id = managers.localization:text("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(entry.number)})
+		end
+
+		local base_id = trim_slot_id(preferred_id)
+		if base_id == "" or is_reserved_slot_key(base_id) then
+			base_id = "Profile " .. tostring(entry.number)
+		end
+		local new_id = base_id
+		local suffix = 2
+		while used_ids[new_id] or save_slots[new_id] ~= nil do
+			new_id = base_id .. " (" .. tostring(suffix) .. ")"
+			suffix = suffix + 1
+		end
+
+		used_ids[new_id] = true
+		key_mapping[old_key] = new_id
+		key_mapping[tostring(old_key)] = new_id
+		save_slots[new_id] = data
+		save_slots[old_key] = nil
+		data._sblt_cus_slot_name = nil
+		changed = true
+	end
+
+	for key, data in pairs(save_slots) do
+		if is_slot_key(key) and type(data) == "table" then
+			data._sblt_cus_slot_name = nil
+		end
+	end
+
+	if current_slot ~= nil then
+		current_slot = key_mapping[current_slot] or key_mapping[tostring(current_slot)] or current_slot
+		if not is_slot_key(current_slot) or type(save_slots[current_slot]) ~= "table" then
+			current_slot = nil
+		end
+	end
+	save_slots.current_slot = current_slot
+
+	if type(save_slots._sblt_cus_slot_names) == "table" then
+		save_slots._sblt_cus_slot_names = nil
+		changed = true
+	end
+
+	return changed
+end
+
+local function unique_save_slot_id(save_slots, requested_id)
+	local base_id = trim_slot_id(requested_id)
+	if base_id == "" or is_reserved_slot_key(base_id) then
+		base_id = managers.localization:text("sblt_cus_save_manager_new_slot_default")
+	end
+	local candidate = base_id
+	local suffix = 2
+	while type(save_slots) == "table" and save_slots[candidate] ~= nil do
+		candidate = base_id .. " (" .. tostring(suffix) .. ")"
+		suffix = suffix + 1
+	end
+	return candidate
+end
+
 function SavefileManager:storage_changed()
 	self:_load()
 end
@@ -245,9 +374,10 @@ end
 
 function SavefileManager:perform_load(cache, progress_port, allow_version_mismatch)
 	local matchmake_key = managers.network.matchmake._BUILD_SEARCH_INTEREST_KEY
+	local migrated_slot_ids = false
 	if not progress_port then
 		Global.save_slots = cache or {}
-		Global.save_slots.current_slot = Global.save_slots.current_slot or 1
+		migrated_slot_ids = migrate_save_slot_ids(Global.save_slots)
 	end
 
 	if progress_port and cache then
@@ -264,15 +394,18 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 
 	Global.savefile_manager = Global.savefile_manager or {}
 
-	local initial_slot = tonumber(Global.save_slots.current_slot) or 1
-	local data = Global.save_slots[initial_slot]
+	local initial_slot = Global.save_slots.current_slot
+	if initial_slot == nil then
+		initial_slot = get_save_slot_keys(Global.save_slots)[1]
+	end
+	local data = initial_slot and Global.save_slots[initial_slot] or nil
 
 	-- A normal boot should reuse a profile created for this matchmaking build.
 	-- Keep the previous active slot when it still matches; otherwise choose the
 	-- first matching logical slot in ascending order. Only require manual
 	-- selection when no slot contains the current matchmaking key.
 	if not progress_port and not self._local_restore_busy then
-		local preferred_data = Global.save_slots[initial_slot]
+		local preferred_data = initial_slot and Global.save_slots[initial_slot] or nil
 		local version_matched
 
 		if matchmake_key and type(preferred_data) == "table" and preferred_data.game_version == matchmake_key then
@@ -280,14 +413,14 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 		else
 			local matching_slots = {}
 			for key, slot_data in pairs(Global.save_slots) do
-				local slot = tonumber(key)
-				if slot and slot > 0 and slot == math.floor(slot)
-					and matchmake_key and type(slot_data) == "table"
-					and slot_data.game_version == matchmake_key then
-					table.insert(matching_slots, slot)
+				if is_slot_key(key) and type(slot_data) == "table"
+					and matchmake_key and slot_data.game_version == matchmake_key then
+					table.insert(matching_slots, key)
 				end
 			end
-			table.sort(matching_slots)
+			table.sort(matching_slots, function(a, b)
+				return utf8.to_lower(tostring(a)) < utf8.to_lower(tostring(b))
+			end)
 			version_matched = matching_slots[1]
 		end
 
@@ -321,7 +454,7 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 			Global.savefile_manager.progress_loaded = true
 			self._save_manager_selection_required = true
 			self._save_manager_pending_startup = true
-			self._save_manager_target_slot = initial_slot
+			self._save_manager_target_slot = nil
 			self._save_manager_startup_notice = {
 				title = notice_title,
 				text = notice_text
@@ -402,7 +535,12 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 
 	Global.savefile_manager.progress_loaded = true
 
-	if self._save_manager_selection_required and Global.save_slots and tonumber(Global.save_slots.current_slot) then
+	if migrated_slot_ids then
+		self._save_manager_metadata_dirty = true
+		self:_save()
+	end
+
+	if self._save_manager_selection_required and Global.save_slots and Global.save_slots.current_slot ~= nil then
 		self._save_manager_selection_required = nil
 		self._save_manager_pending_startup = nil
 		self._save_manager_startup_opening = nil
@@ -473,18 +611,15 @@ end
 
 function SavefileManager:_start_new_progress(target_slot, preserve_slots)
 	-- Save the currently active profile before changing the live manager state.
-	-- This is important when adding a profile from inside an already loaded game:
-	-- otherwise the new profile could inherit the current profile's progress.
 	local save_slots = Global and Global.save_slots
-	local active_slot = type(save_slots) == "table" and tonumber(save_slots.current_slot) or nil
+	local active_slot = type(save_slots) == "table" and save_slots.current_slot or nil
 	local progress_loaded = Global and Global.savefile_manager and Global.savefile_manager.progress_loaded == true
 	if preserve_slots and active_slot and progress_loaded then
 		self:_save()
 	end
 
-	-- A failed first save load can leave Global.save_slots uninitialized.
-	-- For startup recovery, discard the broken container; for an empty slot in
-	-- the manager, preserve every other logical slot and reset only the target.
+	-- Clear live game managers now; a profile placeholder remains empty until
+	-- this function is called by an explicit Load action.
 	if managers.menu and type(managers.menu.do_clear_progress) == "function" then
 		local clear_ok, clear_error = pcall(managers.menu.do_clear_progress, managers.menu)
 		if not clear_ok then
@@ -492,12 +627,13 @@ function SavefileManager:_start_new_progress(target_slot, preserve_slots)
 		end
 	end
 
-	local slot = tonumber(target_slot) or 1
+	local slot = unique_save_slot_id(preserve_slots and save_slots or nil, target_slot or managers.localization:text("sblt_cus_save_manager_new_slot_default"))
 	if preserve_slots and type(save_slots) == "table" then
+		save_slots[slot] = save_slots[slot] or {}
 		save_slots.current_slot = slot
 		Global.save_slots = save_slots
 	else
-		Global.save_slots = {current_slot = slot}
+		Global.save_slots = {[slot] = {}, current_slot = slot}
 	end
 	Global.savefile_manager = Global.savefile_manager or {}
 	Global.savefile_manager.progress_loaded = false
@@ -510,13 +646,13 @@ function SavefileManager:_start_new_progress(target_slot, preserve_slots)
 		new_data.UserManager[10] = false
 		new_data.UserManager[36] = 1.4
 	end
+	Global.save_slots[slot] = new_data
 	self:perform_load(new_data, "port_progress")
 end
-
 function SavefileManager:_continue_without_loading_save()
 	-- Never read or reuse the failed save. Use the exact same initialization
 	-- routine as the first-run "clear progress" action.
-	self:_start_new_progress(self._save_manager_target_slot or 1, false)
+	self:_start_new_progress(self._save_manager_target_slot or unique_save_slot_id(Global and Global.save_slots or {}, managers.localization:text("sblt_cus_save_manager_new_slot_default")), false)
 
 	-- Complete the title-screen transition normally performed after loading.
 	local state_machine = rawget(_G, "game_state_machine")
@@ -716,7 +852,7 @@ function SavefileManager:_save(_, _, save_system)
 		return
 	end
 
-	local slot = tonumber(save_slots.current_slot)
+	local slot = save_slots.current_slot
 	local metadata_only = slot == nil
 	if metadata_only and not self._save_manager_metadata_dirty then
 		-- Startup is waiting for the player to select a progress slot.
@@ -880,35 +1016,35 @@ end
 function SavefileManager:port_progress()
 	if type(self.show_save_manager) == "function" then
 		self:show_save_manager({
-			target_slot = Global.save_slots and Global.save_slots.current_slot or 1
+			target_slot = Global.save_slots and Global.save_slots.current_slot
 		})
 	end
 end
 
 function SavefileManager:perform_slot_change(slot, allow_version_mismatch)
 	if Global.save_slots.current_slot ~= slot or not Global.savefile_manager.progress_loaded then
-		if Global.save_slots[slot] then
+		local slot_data = Global.save_slots[slot]
+		if type(slot_data) == "table" and table.size(slot_data) > 0 then
 			Global.save_slots.current_slot = slot
-			self:perform_load(Global.save_slots[slot], true, allow_version_mismatch)
+			self:perform_load(slot_data, true, allow_version_mismatch)
 			if Global.save_slots[slot] and Global.savefile_manager.progress_loaded then
 				self:show_icon("SLOT CHANGED")
 			end
-		elseif not Global.save_slots[slot] then
+		else
+			-- Empty placeholders are only initialized when selected and loaded.
 			self._empty_slot = slot
 			self:port_progress()
 		end
 	end
 end
-
 function SavefileManager:change_slot(target_slot)
 	if type(self.show_save_manager) == "function" then
 		local current_slot = Global.save_slots and Global.save_slots.current_slot
 		self:show_save_manager({
-			target_slot = tonumber(target_slot) or tonumber(current_slot) or 1
+			target_slot = target_slot or current_slot
 		})
 	end
 end
-
 function SavefileManager:show_icon(text)
 	self._workspace:show()
 	self._hide_gui_time = nil
@@ -928,7 +1064,8 @@ function SavefileManager:current_slot(save_data, slot)
 	end
 
 	local slot_names = Global and Global.save_slots and Global.save_slots._sblt_cus_slot_names
-	local slot_name = type(slot_names) == "table" and slot_names[tonumber(slot)]
+	local numeric_slot = tonumber(slot)
+	local slot_name = type(slot_names) == "table" and (slot_names[slot] or (numeric_slot and slot_names[numeric_slot]))
 	if type(slot_name) ~= "string" or slot_name == "" then
 		slot_name = type(save_data) == "table" and save_data._sblt_cus_slot_name
 	end
@@ -936,7 +1073,7 @@ function SavefileManager:current_slot(save_data, slot)
 		text = slot_name .. "     |     " .. text
 	end
 
-	return string.format("%s     [Slot %s]", text, string.rep("0", math.max(2 - string.len(slot), 0)) .. slot)
+	return string.format("%s     [%s]", text, tostring(slot))
 end
 
 	function SavefileManager:refresh_current_slot_name(current_node)
@@ -947,7 +1084,7 @@ end
 		if node and node:parameters().name == "options" then
 			local item = node:item("current_slot")
 			if item then
-				local slot = Global.save_slots and tonumber(Global.save_slots.current_slot)
+				local slot = Global.save_slots and Global.save_slots.current_slot
 				local text = slot and self:current_slot(Global.save_slots[slot], slot) or managers.localization:text("sblt_cus_save_manager_no_active_slot")
 				item:set_parameter("text_id", text)
 				logic:refresh_node()
