@@ -624,36 +624,34 @@ function SavefileManager:_save_manager_delete_slot(target_slot)
 					end
 					self._save_manager_metadata_dirty = true
 
-					local remaining = get_occupied_slot_indices(current_slots)
-					if was_active and #remaining > 0 then
-						local next_slot = remaining[1]
-						self._save_manager_target_slot = next_slot
-						local component = get_manager_component()
-						if component then
-							component._slot_page = 1
-						end
-						local switched, switch_error = pcall(self.perform_slot_change, self, next_slot, true)
-						if not switched then
-							log_manager("could not activate another slot after deleting slot " .. tostring(slot) .. ": " .. tostring(switch_error), true)
-							current_slots.current_slot = nil
-							Global.savefile_manager = Global.savefile_manager or {}
-							Global.savefile_manager.progress_loaded = true
-							self:_save()
-						end
-					elseif was_active then
+					if was_active then
+						-- Do not pick another profile automatically. Re-enter the same
+						-- mandatory-selection state used when startup cannot match a
+						-- saved profile to the running game version.
 						current_slots.current_slot = nil
 						Global.savefile_manager = Global.savefile_manager or {}
 						Global.savefile_manager.progress_loaded = true
-						self._save_manager_target_slot = get_next_slot_index(current_slots) or 1
+						self._save_manager_selection_required = true
+						self._save_manager_pending_startup = nil
+						self._save_manager_target_slot = nil
+						self._save_manager_startup_notice = {
+							title = loc("sblt_cus_select_progress_slot_title"),
+							text = loc("sblt_cus_select_progress_slot_text")
+						}
+						self._save_manager_quit_dialog_open = nil
+						self._save_manager_quit_dialog_suppress_until = nil
+
 						local component = get_manager_component()
 						if component then
 							component._slot_page = 1
 						end
+
 						self:_save()
-					else
+						self:_save_manager_sync_back_lock()
+				else
 						self:_save()
 						if tonumber(self._save_manager_target_slot) == slot then
-							self._save_manager_target_slot = tonumber(current_slots.current_slot) or remaining[1] or 1
+							self._save_manager_target_slot = tonumber(current_slots.current_slot) or get_occupied_slot_indices(current_slots)[1]
 						end
 					end
 
