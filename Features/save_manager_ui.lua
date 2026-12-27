@@ -36,13 +36,18 @@ local function log_manager(message, is_error)
 	end
 end
 
-local function refresh_manager_component()
+local function get_manager_component()
 	local component_manager = managers and managers.menu_component
-	if not component_manager then return false end
+	if not component_manager then return nil end
 	local getter = component_manager.open_sblt_cus_save_manager_gui
-	if type(getter) ~= "function" then return false end
+	if type(getter) ~= "function" then return nil end
 	local ok, component = pcall(getter, component_manager)
-	if ok and component and type(component.refresh) == "function" then
+	return ok and component or nil
+end
+
+local function refresh_manager_component()
+	local component = get_manager_component()
+	if component and type(component.refresh) == "function" then
 		pcall(component.refresh, component)
 		return true
 	end
@@ -547,6 +552,10 @@ function SavefileManager:_save_manager_add_slot()
 						self._save_manager_target_slot = target_slot
 						self._save_manager_metadata_dirty = true
 						self:_save()
+						local component = get_manager_component()
+						if component then
+							component._slot_page = 999999
+						end
 					end)
 					if not ok then
 						log_manager("could not create progress slot " .. tostring(target_slot) .. ": " .. tostring(error_text), true)
@@ -602,6 +611,10 @@ function SavefileManager:_save_manager_delete_slot(target_slot)
 					if was_active and #remaining > 0 then
 						local next_slot = remaining[1]
 						self._save_manager_target_slot = next_slot
+						local component = get_manager_component()
+						if component then
+							component._slot_page = 1
+						end
 						local switched, switch_error = pcall(self.perform_slot_change, self, next_slot, true)
 						if not switched then
 							log_manager("could not activate another slot after deleting slot " .. tostring(slot) .. ": " .. tostring(switch_error), true)
@@ -615,6 +628,10 @@ function SavefileManager:_save_manager_delete_slot(target_slot)
 						Global.savefile_manager = Global.savefile_manager or {}
 						Global.savefile_manager.progress_loaded = true
 						self._save_manager_target_slot = get_next_slot_index(current_slots, self.max_slots) or 1
+						local component = get_manager_component()
+						if component then
+							component._slot_page = 1
+						end
 						self:_save()
 					else
 						self:_save()
