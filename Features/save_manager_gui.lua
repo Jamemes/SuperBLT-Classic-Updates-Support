@@ -406,21 +406,26 @@ function SaveManagerGui:_update_slot_identifier_caret()
 	edit.caret:set_world_shape(x, y + 2, math.max(2, w), math.max(1, h - 4))
 end
 
-function SaveManagerGui:_slot_identifier_enter_text(o, value)
+function SaveManagerGui:_replace_slot_identifier_text(value)
 	local edit = self._slot_identifier_edit
 	if not edit or type(value) ~= "string" then
 		return
 	end
 
 	value = value:gsub("[%c]", "")
-	local current_length = utf8.len(edit.text:text())
-	local max_length = 48
-	if current_length >= max_length then
+	local selection_start, selection_end = edit.text:selection()
+	local current_length = utf8.len(edit.text:text()) - math.abs(selection_end - selection_start)
+	local available = math.max(0, 48 - current_length)
+	if available <= 0 then
 		return
 	end
-	value = utf8.sub(value, 1, max_length - current_length)
-	edit.text:replace_text(value)
+
+	edit.text:replace_text(utf8.sub(value, 1, available))
 	self:_update_slot_identifier_caret()
+end
+
+function SaveManagerGui:_slot_identifier_enter_text(o, value)
+	self:_replace_slot_identifier_text(value)
 end
 
 function SaveManagerGui:_slot_identifier_key_press(o, key)
@@ -469,7 +474,8 @@ function SaveManagerGui:_slot_identifier_key_press(o, key)
 		text:set_selection(length, length)
 	elseif key == Idstring("insert") then
 		local clipboard = Application:get_clipboard() or ""
-		text:replace_text(utf8.sub(clipboard:gsub("[%c]", ""), 1, 48))
+		self:_replace_slot_identifier_text(clipboard)
+		return
 	end
 	self:_update_slot_identifier_caret()
 end
