@@ -512,6 +512,7 @@ function SavefileManager:_save_manager_rename_slot(target_slot)
 end
 
 function SavefileManager:_save_manager_add_slot()
+	local close_after_load = self:_save_manager_requires_slot_selection()
 	local slots = Global and Global.save_slots
 	if type(slots) ~= "table" then
 		slots = {current_slot = nil}
@@ -556,7 +557,7 @@ function SavefileManager:_save_manager_add_slot()
 						})
 						return
 					end
-					self:_save_manager_refresh()
+					self:_save_manager_finish_slot_selection(target_slot, close_after_load)
 				end
 			},
 			{
