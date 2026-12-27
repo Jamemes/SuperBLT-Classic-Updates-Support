@@ -290,7 +290,7 @@ function SaveManagerGui:_add_add_slot_row(parent, x, y, w, h)
 		x = x, y = y, w = w, h = h,
 		layer = 10
 	})
-	row:rect({
+	local background = row:rect({
 		color = UI.panel_alt,
 		alpha = 1,
 		layer = -1
@@ -313,6 +313,7 @@ function SaveManagerGui:_add_add_slot_row(parent, x, y, w, h)
 	)
 	self._actions[#self._actions + 1] = {
 		panel = row,
+		background = background,
 		action = "add_slot",
 		base_color = UI.panel_alt
 	}
@@ -743,7 +744,7 @@ function SaveManagerGui:refresh()
 	if is_last_slot_page then
 		local add_slot_y = slot_area_y + visible_slot_count * slot_rows_h + 3
 		if #occupied_slots == 0 then
-			add_slot_y = slot_area_y + 68
+			add_slot_y = slot_area_y + 76
 		end
 		self:_add_add_slot_row(slots_panel, 8, add_slot_y, left_w - 16, add_slot_row_height)
 	end
