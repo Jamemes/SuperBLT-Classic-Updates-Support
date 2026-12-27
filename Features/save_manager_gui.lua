@@ -241,15 +241,14 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 	})
 
 	local delete_width = 27
-	local text_width = w - delete_width - 35
-	local title_height = math.floor(h * 0.56)
-	local title_text = self:_add_text(row, "title", tostring(slot), 10, 0, text_width, title_height, tweak_data.menu.pd2_small_font_size, UI.text)
+	local rename_width = 130
+	local action_gap = 4
+	local text_width = w - rename_width - delete_width - action_gap * 2 - 25
+	self:_add_text(row, "title", title, 10, 0, text_width, math.floor(h * 0.56), tweak_data.menu.pd2_small_font_size, UI.text)
 	if subtitle and subtitle ~= "" then
 		self:_add_text(row, "subtitle", subtitle, 10, math.floor(h * 0.52), text_width, math.floor(h * 0.44), math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted)
 	end
 
-	-- Clicking the row body selects it. Clicking its identifier edits the
-	-- actual table key in-place rather than a separate display label.
 	self._actions[#self._actions + 1] = {
 		panel = row,
 		background = background,
@@ -257,23 +256,18 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 		data = slot,
 		base_color = UI.panel_alt
 	}
-	local edit_hit_area = row:panel({
-		x = 6, y = 0, w = text_width + 8, h = h,
-		layer = 12
-	})
-	self._actions[#self._actions + 1] = {
-		panel = edit_hit_area,
-		action = "edit_slot_id",
-		data = {
-			slot = slot,
-			row = row,
-			title_text = title_text,
-			text_width = text_width,
-			title_height = title_height,
-			height = h
-		}
-	}
 
+	self:_add_button(
+		row,
+		loc("sblt_cus_save_manager_rename_slot"),
+		w - rename_width - delete_width - action_gap - 8,
+		4,
+		rename_width,
+		h - 8,
+		"rename_slot",
+		slot,
+		Color("293B49")
+	)
 	self:_add_button(
 		row,
 		"X",
@@ -322,228 +316,16 @@ function SaveManagerGui:_add_add_slot_row(parent, x, y, w, h)
 	return row
 end
 
-function SaveManagerGui:_begin_slot_identifier_edit(data)
-	if self._slot_identifier_edit or type(data) ~= "table" or not alive(data.row) then
-		return false
-	end
-
-	if alive(data.title_text) then
-		data.title_text:hide()
-	end
-
-	local width = math.max(48, data.text_width or data.row:w() - 44)
-	local height = math.max(18, data.title_height or math.floor(data.row:h() * 0.56))
-	local panel = data.row:panel({
-		x = 7,
-		y = 0,
-		w = width,
-		h = height,
-		layer = 25
-	})
-	panel:rect({color = UI.background, alpha = 1, layer = -1})
-	panel:rect({color = UI.accent, h = 1, layer = 1})
-	local text = panel:text({
-		x = 6,
-		y = 0,
-		w = width - 12,
-		h = height,
-		text = tostring(data.slot),
-		font = tweak_data.menu.pd2_medium_font,
-		font_size = tweak_data.menu.pd2_small_font_size,
-		color = UI.text,
-		align = "left",
-		vertical = "center",
-		layer = 2
-	})
-	local length = utf8.len(text:text())
-	text:set_selection(0, length)
-	local caret = panel:rect({
-		name = "slot_identifier_caret",
-		x = 0,
-		y = 2,
-		w = 2,
-		h = height - 4,
-		color = UI.accent,
-		layer = 5
-	})
-
-	local active_menu = managers.menu and managers.menu:active_menu()
-	local menu_input = active_menu and active_menu.input
-	self._slot_identifier_edit = {
-		slot = data.slot,
-		panel = panel,
-		text = text,
-		caret = caret,
-		menu_input = menu_input
-	}
-
-	if menu_input then
-		menu_input:set_back_enabled(false)
-		menu_input:accept_input(false)
-		menu_input:deactivate_mouse()
-	end
-	self._ws:connect_keyboard(Input:keyboard())
-	panel:key_press(callback(self, self, "_slot_identifier_key_press"))
-	panel:enter_text(callback(self, self, "_slot_identifier_enter_text"))
-	panel:key_release(callback(self, self, "_slot_identifier_key_release"))
-	self:_update_slot_identifier_caret()
-	if managers.menu_component then
-		managers.menu_component:post_event("menu_enter")
-	end
-	return true
-end
-
-function SaveManagerGui:_update_slot_identifier_caret()
-	local edit = self._slot_identifier_edit
-	if not edit or not alive(edit.text) or not alive(edit.caret) then
-		return
-	end
-
-	local x, y, w, h = edit.text:selection_rect()
-	if utf8.len(edit.text:text()) == 0 then
-		x = edit.text:world_x()
-		y = edit.text:world_y()
-	end
-	h = edit.text:h()
-	edit.caret:set_world_shape(x, y + 2, math.max(2, w), math.max(1, h - 4))
-end
-
-function SaveManagerGui:_replace_slot_identifier_text(value)
-	local edit = self._slot_identifier_edit
-	if not edit or type(value) ~= "string" then
-		return
-	end
-
-	value = value:gsub("[%c]", "")
-	local selection_start, selection_end = edit.text:selection()
-	local current_length = utf8.len(edit.text:text()) - math.abs(selection_end - selection_start)
-	local available = math.max(0, 48 - current_length)
-	if available <= 0 then
-		return
-	end
-
-	edit.text:replace_text(utf8.sub(value, 1, available))
-	self:_update_slot_identifier_caret()
-end
-
-function SaveManagerGui:_slot_identifier_enter_text(o, value)
-	self:_replace_slot_identifier_text(value)
-end
-
-function SaveManagerGui:_slot_identifier_key_press(o, key)
-	local edit = self._slot_identifier_edit
-	if not edit then
-		return
-	end
-
-	if key == Idstring("enter") then
-		self:_finish_slot_identifier_edit(true)
-		return
-	elseif key == Idstring("esc") then
-		self:_finish_slot_identifier_edit(false)
-		return
-	end
-
-	local text = edit.text
-	local selection_start, selection_end = text:selection()
-	local length = utf8.len(text:text())
-
-	if key == Idstring("backspace") then
-		if selection_start == selection_end and selection_start > 0 then
-			text:set_selection(selection_start - 1, selection_end)
-		end
-		text:replace_text("")
-	elseif key == Idstring("delete") then
-		if selection_start == selection_end and selection_start < length then
-			text:set_selection(selection_start, selection_end + 1)
-		end
-		text:replace_text("")
-	elseif key == Idstring("left") then
-		if selection_start < selection_end then
-			text:set_selection(selection_start, selection_start)
-		elseif selection_start > 0 then
-			text:set_selection(selection_start - 1, selection_start - 1)
-		end
-	elseif key == Idstring("right") then
-		if selection_start < selection_end then
-			text:set_selection(selection_end, selection_end)
-		elseif selection_start < length then
-			text:set_selection(selection_start + 1, selection_start + 1)
-		end
-	elseif key == Idstring("home") then
-		text:set_selection(0, 0)
-	elseif key == Idstring("end") then
-		text:set_selection(length, length)
-	elseif key == Idstring("a") and self._slot_identifier_ctrl then
-		text:set_selection(0, length)
-	elseif key == Idstring("insert") or (key == Idstring("v") and self._slot_identifier_ctrl) then
-		local clipboard = Application:get_clipboard() or ""
-		self:_replace_slot_identifier_text(clipboard)
-		return
-	elseif key == Idstring("left ctrl") or key == Idstring("right ctrl") then
-		self._slot_identifier_ctrl = true
-	end
-	self:_update_slot_identifier_caret()
-end
-
-function SaveManagerGui:_slot_identifier_key_release(o, key)
-	if key == Idstring("left ctrl") or key == Idstring("right ctrl") then
-		self._slot_identifier_ctrl = false
-	end
-end
-
-function SaveManagerGui:_finish_slot_identifier_edit(commit)
-	local edit = self._slot_identifier_edit
-	if not edit then
-		return false
-	end
-
-	local new_id = edit.text:text()
-	self._slot_identifier_edit = nil
-	self._slot_identifier_ctrl = nil
-	self._ws:disconnect_keyboard()
-	if alive(edit.panel) then
-		edit.panel:key_press(nil)
-		edit.panel:enter_text(nil)
-		edit.panel:key_release(nil)
-	end
-
-	if edit.menu_input then
-		edit.menu_input:activate_mouse()
-		edit.menu_input:accept_input(true)
-		local save_manager = manager()
-		local back_enabled = not (save_manager
-			and type(save_manager._save_manager_requires_slot_selection) == "function"
-			and save_manager:_save_manager_requires_slot_selection())
-		edit.menu_input:set_back_enabled(back_enabled)
-	end
-	if managers.menu_component then
-		managers.menu_component:post_event("menu_exit")
-	end
-
-	if commit then
-		manager():_save_manager_rename_slot(edit.slot, new_id)
-	end
-	self:refresh()
-	return true
-end
-
 function SaveManagerGui:_get_progress_slots(slots)
 	local indices = {}
 	for key, data in pairs(slots or {}) do
-		local valid_key = (type(key) == "number" and key > 0 and key == math.floor(key))
-			or (type(key) == "string" and key ~= "" and tonumber(key) == nil and key ~= "current_slot" and key ~= "_sblt_cus_slot_names")
-		if valid_key and type(data) == "table" then
-			-- Include empty placeholders created by Add Slot.
+		if type(key) == "number" and key > 0 and key == math.floor(key) and type(data) == "table" then
 			table.insert(indices, key)
 		end
 	end
-	table.sort(indices, function(a, b)
-		return utf8.to_lower(tostring(a)) < utf8.to_lower(tostring(b))
-	end)
+	table.sort(indices)
 	return indices
 end
-
 function SaveManagerGui:_add_section(parent, title, x, y, w, h, description)
 	local panel = parent:panel({
 		x = x, y = y, w = w, h = h,
@@ -732,7 +514,12 @@ function SaveManagerGui:refresh()
 			local markers = ""
 			if is_active then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_active") .. "]" end
 			if is_target then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_target") .. "]" end
-			local title = tostring(slot) .. markers
+			local slot_names = type(slots._sblt_cus_slot_names) == "table" and slots._sblt_cus_slot_names or {}
+			local slot_name = slot_names[slot] or (type(data._sblt_cus_slot_name) == "string" and data._sblt_cus_slot_name ~= "" and data._sblt_cus_slot_name) or loc("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(slot)})
+			local title = loc("sblt_cus_save_manager_slot_display", {
+				SLOT = tostring(slot),
+				NAME = slot_name
+			}) .. markers
 			local subtitle = data.game_version and tostring(data.game_version) or ""
 			if data.save_time then
 				subtitle = subtitle ~= "" and (subtitle .. "  |  " .. tostring(data.save_time)) or tostring(data.save_time)
@@ -959,13 +746,12 @@ function SaveManagerGui:_handle_action(action)
 	if action.action == "select_slot" then
 		save_manager._save_manager_target_slot = data
 		self:refresh()
-	elseif action.action == "edit_slot_id" then
-		save_manager._save_manager_target_slot = data.slot
-		self:_begin_slot_identifier_edit(data)
 	elseif action.action == "load_slot" then
 		if target_slot then
 			save_manager:_save_manager_load_selected_slot(target_slot)
 		end
+	elseif action.action == "rename_slot" then
+		save_manager:_save_manager_rename_slot(data)
 	elseif action.action == "delete_slot" then
 		save_manager:_save_manager_delete_slot(data)
 	elseif action.action == "add_slot" then
@@ -1002,9 +788,6 @@ function SaveManagerGui:_handle_action(action)
 end
 
 function SaveManagerGui:mouse_moved(button, x, y)
-	if self._slot_identifier_edit then
-		return true, "arrow"
-	end
 	local used, pointer = SaveManagerGui.super.mouse_moved(self, button, x, y)
 	if used then return used, pointer end
 	if managers.menu_scene and managers.menu_scene:input_focus() then return false end
@@ -1033,9 +816,6 @@ function SaveManagerGui:mouse_moved(button, x, y)
 end
 
 function SaveManagerGui:mouse_pressed(button, x, y)
-	if self._slot_identifier_edit then
-		return true
-	end
 	SaveManagerGui.super.mouse_pressed(self, button, x, y)
 	if button ~= LEFT_MOUSE then return end
 	if managers.menu_scene and managers.menu_scene:input_focus() then return false end
@@ -1048,9 +828,6 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 end
 
 function SaveManagerGui:mouse_clicked(o, button, x, y)
-	if self._slot_identifier_edit then
-		return true
-	end
 	local save_manager = manager()
 	local exit_button = self._startup_exit_button
 	if exit_button and alive(exit_button) and exit_button:inside(x, y)
@@ -1068,7 +845,7 @@ function SaveManagerGui:mouse_released(button, x, y)
 end
 
 function SaveManagerGui:_scroll_list(direction, x, y)
-	if self._slot_identifier_edit or not alive(self._root) or not self._root:inside(x, y) then
+	if not alive(self._root) or not self._root:inside(x, y) then
 		return
 	end
 
