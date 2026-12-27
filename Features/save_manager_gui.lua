@@ -852,7 +852,7 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 		if action.action == "slot_title" then
 			local now = manager_time()
 			local previous = self._last_slot_title_click
-			if previous and previous.slot == action.data and now - previous.time <= 0.4 then
+			if previous and previous.slot == action.data and now - previous.time <= 0.5 then
 				self._last_slot_title_click = nil
 				local save_manager = manager()
 				if save_manager then
