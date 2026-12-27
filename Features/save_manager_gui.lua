@@ -88,59 +88,7 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 		layer = 200
 	})
 
-	-- During mandatory startup selection, hide both native back-text layers:
-	-- the foreground label and its oversized fullscreen backdrop. Draw one
-	-- correctly named, larger, text-only exit control below the manager panels.
-	local back_button = self._panel:child("back_button")
-	local save_manager = manager()
-	local requires_slot_selection = save_manager
-		and type(save_manager._save_manager_requires_slot_selection) == "function"
-		and save_manager:_save_manager_requires_slot_selection()
-
-	if requires_slot_selection then
-		if alive(back_button) then
-			-- Remove the native hit target as well as its text. The base class
-			-- checks this child directly in mouse_clicked(), even when hidden.
-			self._panel:remove(back_button)
-		end
-
-		local fullscreen_back = self._fullscreen_panel and self._fullscreen_panel:child("back_button")
-		if alive(fullscreen_back) then
-			-- This layer is animated decoration only; hide it rather than
-			-- destroying an object still referenced by the backdrop animation.
-			fullscreen_back:hide()
-		end
-
-		local exit_width = math.min(300, self._panel:w() - 24)
-		local exit_height = math.max(36, tweak_data.menu.pd2_large_font_size + 4)
-		self._startup_exit_button = self._panel:panel({
-			name = "sblt_cus_save_manager_startup_exit",
-			x = self._panel:w() - exit_width - 12,
-			y = self._panel:h() - exit_height - 6,
-			w = exit_width,
-			h = exit_height,
-			layer = 220
-		})
-		self._startup_exit_button:text({
-			name = "label",
-			x = 0,
-			y = 0,
-			w = exit_width,
-			h = exit_height,
-			text = utf8.to_upper(loc("sblt_cus_slot_selection_exit_button")),
-			font = tweak_data.menu.pd2_large_font,
-			font_size = tweak_data.menu.pd2_large_font_size,
-			color = tweak_data.screen_colors.button_stage_3 or UI.accent,
-			align = "right",
-			vertical = "center",
-			blend_mode = "add",
-			layer = 1
-		})
-	elseif alive(back_button) then
-		-- Leave the regular back control untouched when the manager is opened
-		-- from Options after a profile has already been loaded.
-		self._startup_exit_button = nil
-	end
+	self:_sync_startup_exit_button()
 
 	self._import_page = 1
 	self._slot_page = 1
@@ -165,24 +113,80 @@ function SaveManagerGui:_add_text(parent, name, value, x, y, w, h, size, color, 
 	})
 end
 
-function SaveManagerGui:_add_button(parent, label, x, y, w, h, action, data, color)
+function SaveManagerGui:_sync_startup_exit_button()
+	local save_manager = manager()
+	local requires_slot_selection = save_manager
+		and type(save_manager._save_manager_requires_slot_selection) == "function"
+		and save_manager:_save_manager_requires_slot_selection()
+
+	if not requires_slot_selection then
+		return
+	end
+
+	local back_button = self._panel:child("back_button")
+	if alive(back_button) then
+		-- Remove the native hit target as well as its text. The base class
+		-- checks this child directly in mouse_clicked(), even when hidden.
+		self._panel:remove(back_button)
+	end
+
+	local fullscreen_back = self._fullscreen_panel and self._fullscreen_panel:child("back_button")
+	if alive(fullscreen_back) then
+		fullscreen_back:hide()
+	end
+
+	if alive(self._startup_exit_button) then
+		return
+	end
+
+	local exit_width = math.min(300, self._panel:w() - 24)
+	local exit_height = math.max(36, tweak_data.menu.pd2_large_font_size + 4)
+	self._startup_exit_button = self._panel:panel({
+		name = "sblt_cus_save_manager_startup_exit",
+		x = self._panel:w() - exit_width - 12,
+		y = self._panel:h() - exit_height - 6,
+		w = exit_width,
+		h = exit_height,
+		layer = 220
+	})
+	self._startup_exit_button:text({
+		name = "label",
+		x = 0,
+		y = 0,
+		w = exit_width,
+		h = exit_height,
+		text = utf8.to_upper(loc("sblt_cus_slot_selection_exit_button")),
+		font = tweak_data.menu.pd2_large_font,
+		font_size = tweak_data.menu.pd2_large_font_size,
+		color = tweak_data.screen_colors.button_stage_3 or UI.accent,
+		align = "right",
+		vertical = "center",
+		blend_mode = "add",
+		layer = 1
+	})
+end
+
+function SaveManagerGui:_add_button(parent, label, x, y, w, h, action, data, color, disabled)
 	local button = parent:panel({
 		x = x, y = y, w = w, h = h,
 		layer = 20
 	})
+	local base_color = color or UI.panel_alt
 	local background = button:rect({
-		color = color or UI.panel_alt,
+		color = base_color,
 		alpha = 1,
 		layer = -1
 	})
-	self:_add_text(button, "label", label, 6, 0, w - 12, h, tweak_data.menu.pd2_small_font_size, UI.text, "center")
-	self._actions[#self._actions + 1] = {
-		panel = button,
-		background = background,
-		action = action,
-		data = data,
-		base_color = color or UI.panel_alt
-	}
+	self:_add_text(button, "label", label, 6, 0, w - 12, h, tweak_data.menu.pd2_small_font_size, disabled and UI.muted or UI.text, "center")
+	if action and not disabled then
+		self._actions[#self._actions + 1] = {
+			panel = button,
+			background = background,
+			action = action,
+			data = data,
+			base_color = base_color
+		}
+	end
 	return button
 end
 
@@ -237,7 +241,7 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 	})
 
 	local delete_width = 27
-	local rename_width = 78
+	local rename_width = 114
 	local action_gap = 4
 	local text_width = w - rename_width - delete_width - action_gap * 2 - 25
 	self:_add_text(row, "title", title, 10, 0, text_width, math.floor(h * 0.56), tweak_data.menu.pd2_small_font_size, UI.text)
@@ -337,6 +341,7 @@ function SaveManagerGui:refresh()
 		return
 	end
 
+	self:_sync_startup_exit_button()
 	self._root:clear()
 	self._actions = {}
 	self._hovered_action = nil
@@ -346,9 +351,15 @@ function SaveManagerGui:refresh()
 	local progress_loaded = Global.savefile_manager and Global.savefile_manager.progress_loaded == true
 	local active_slot = progress_loaded and tonumber(slots.current_slot) or nil
 	local occupied_slots = self:_get_progress_slots(slots)
-	local target_slot = tonumber(save_manager._save_manager_target_slot) or active_slot or occupied_slots[1] or 1
+	local selection_required = save_manager
+		and type(save_manager._save_manager_requires_slot_selection) == "function"
+		and save_manager:_save_manager_requires_slot_selection()
+	local target_slot = tonumber(save_manager._save_manager_target_slot) or active_slot
+	if not target_slot and not selection_required then
+		target_slot = occupied_slots[1] or 1
+	end
 	local active_slot_label = active_slot and tostring(active_slot) or loc("sblt_cus_save_manager_no_active_slot")
-	target_slot = math.max(1, target_slot)
+	local target_slot_label = target_slot and tostring(target_slot) or loc("sblt_cus_choose_slot")
 	save_manager._save_manager_target_slot = target_slot
 
 	local width = self._root:w()
@@ -370,8 +381,8 @@ function SaveManagerGui:refresh()
 	self:_add_text(header, "manager_title", loc("sblt_cus_save_manager_title"), 12, 4, width - 250, 28, tweak_data.menu.pd2_medium_font_size, UI.text)
 	local active_summary = loc("sblt_cus_save_manager_slot_summary", {
 		ACTIVE = active_slot_label,
-		TARGET = tostring(target_slot)
-	})
+		TARGET = target_slot_label
+})
 	self:_add_text(header, "active_summary", active_summary, 12, 29, width - 250, 22, tweak_data.menu.pd2_small_font_size, UI.muted)
 	self:_add_button(header, loc("sblt_cus_save_manager_refresh"), width - 224, 12, 212, 34, "refresh", nil, Color("245247"))
 
@@ -423,15 +434,20 @@ function SaveManagerGui:refresh()
 	)
 	local slot_summary = loc("sblt_cus_save_manager_slot_summary", {
 		ACTIVE = active_slot_label,
-		TARGET = tostring(target_slot)
-	})
+		TARGET = target_slot_label
+})
 	self:_add_text(slots_panel, "slot_summary", slot_summary, 10, 44, left_w - 108, 18, math.max(11, tweak_data.menu.pd2_small_font_size - 3), UI.muted)
 
 	local slot_button_y = content_h - 68
+	local start_fresh_button_y = content_h - 35
+	local add_slot_button_height = 28
+	local add_slot_button_y_limit = content_h - 103
 	local slot_area_y = 66
-	local slot_area_h = math.max(40, slot_button_y - slot_area_y - 7)
 	local slot_row_height = 36
 	local slot_rows_h = slot_row_height + 3
+	-- Reserve space for a full-width Add Slot button directly below the visible
+	-- profiles, then keep Load and Start Fresh as separate footer actions.
+	local slot_area_h = math.max(40, add_slot_button_y_limit - slot_area_y - add_slot_button_height - 7)
 	local slot_rows_per_page = math.max(1, math.floor(slot_area_h / slot_rows_h))
 	local slot_pages = math.max(1, math.ceil(#occupied_slots / slot_rows_per_page))
 	self._slot_page = math.max(1, math.min(tonumber(self._slot_page) or 1, slot_pages))
@@ -465,7 +481,7 @@ function SaveManagerGui:refresh()
 			local slot = occupied_slots[index]
 			local data = slots[slot]
 			local is_active = active_slot ~= nil and slot == active_slot
-			local is_target = slot == target_slot
+			local is_target = target_slot ~= nil and slot == target_slot
 			local markers = ""
 			if is_active then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_active") .. "]" end
 			if is_target then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_target") .. "]" end
@@ -494,10 +510,49 @@ function SaveManagerGui:refresh()
 		end
 	end
 
-	local slot_button_width = math.floor((left_w - 22) / 2)
-	self:_add_button(slots_panel, loc("sblt_cus_save_manager_load_selected"), 8, slot_button_y, slot_button_width, 28, "load_slot", target_slot, Color("245247"))
-	self:_add_button(slots_panel, loc("sblt_cus_save_manager_add_slot"), 14 + slot_button_width, slot_button_y, left_w - slot_button_width - 22, 28, "add_slot", nil, Color("245247"))
-	self:_add_button(slots_panel, loc("sblt_cus_save_manager_start_fresh"), 8, content_h - 35, left_w - 16, 27, "fresh_slot", target_slot, Color("49353A"))
+	local visible_slot_count = math.min(#occupied_slots - (self._slot_page - 1) * slot_rows_per_page, slot_rows_per_page)
+	local add_slot_y = slot_area_y + math.max(visible_slot_count, 0) * slot_rows_h + 3
+	if #occupied_slots == 0 then
+		add_slot_y = slot_area_y + 68
+	end
+	add_slot_y = math.min(add_slot_y, add_slot_button_y_limit)
+	self:_add_button(
+		slots_panel,
+		loc("sblt_cus_save_manager_add_slot"),
+		8,
+		add_slot_y,
+		left_w - 16,
+		add_slot_button_height,
+		"add_slot",
+		nil,
+		Color("245247")
+	)
+
+	local load_label = target_slot and loc("sblt_cus_save_manager_load_selected") or loc("sblt_cus_choose_slot")
+	self:_add_button(
+		slots_panel,
+		load_label,
+		8,
+		slot_button_y,
+		left_w - 16,
+		28,
+		target_slot and "load_slot" or nil,
+		target_slot,
+		target_slot and Color("245247") or Color("303943"),
+		not target_slot
+	)
+	self:_add_button(
+		slots_panel,
+		loc("sblt_cus_save_manager_start_fresh"),
+		8,
+		start_fresh_button_y,
+		left_w - 16,
+		27,
+		target_slot and "fresh_slot" or nil,
+		target_slot,
+		target_slot and Color("49353A") or Color("303943"),
+		not target_slot
+	)
 
 	-- Native save imports.
 	local right_gap = 10
@@ -510,7 +565,7 @@ function SaveManagerGui:refresh()
 		content_y,
 		right_w,
 		import_h,
-		loc("sblt_cus_save_manager_import_help", {SLOT = tostring(target_slot)})
+		loc("sblt_cus_save_manager_import_help", {SLOT = target_slot_label})
 	)
 	local import_slots = self:_get_source_slots()
 	local import_row_y = 51
@@ -532,7 +587,7 @@ function SaveManagerGui:refresh()
 			local source_slot = import_slots[index]
 			local source_label = external_slot_names[source_slot] or loc("sblt_cus_save_manager_external")
 			local title = string.format("save%03d.sav  -  %s", source_slot, source_label)
-			self:_add_row(imports_panel, title, nil, 8, import_row_y + (index - first) * (import_row_height + 3), right_w - 16, import_row_height, "import", source_slot, UI.blue)
+			self:_add_row(imports_panel, title, nil, 8, import_row_y + (index - first) * (import_row_height + 3), right_w - 16, import_row_height, target_slot and "import" or nil, source_slot, UI.blue)
 		end
 	end
 	if import_pages > 1 then
@@ -634,7 +689,7 @@ function SaveManagerGui:refresh()
 					backup_row_y + (index - first) * (backup_row_height + 3),
 					column_width - 12,
 					backup_row_height,
-					"restore_backup",
+					target_slot and "restore_backup" or nil,
 					backup_indices[kind][index],
 					UI.warning
 				)
@@ -662,14 +717,16 @@ end
 
 function SaveManagerGui:_handle_action(action)
 	local save_manager = manager()
-	local target_slot = tonumber(save_manager._save_manager_target_slot) or 1
+	local target_slot = tonumber(save_manager._save_manager_target_slot)
 	local data = action.data
 
 	if action.action == "select_slot" then
 		save_manager._save_manager_target_slot = tonumber(data) or target_slot
 		self:refresh()
 	elseif action.action == "load_slot" then
-		save_manager:_save_manager_load_selected_slot(target_slot)
+		if target_slot then
+			save_manager:_save_manager_load_selected_slot(target_slot)
+		end
 	elseif action.action == "rename_slot" then
 		save_manager:_save_manager_rename_slot(tonumber(data))
 	elseif action.action == "delete_slot" then
@@ -677,12 +734,16 @@ function SaveManagerGui:_handle_action(action)
 	elseif action.action == "add_slot" then
 		save_manager:_save_manager_add_slot()
 	elseif action.action == "fresh_slot" then
-		save_manager:_save_manager_start_fresh(target_slot)
+		if target_slot then
+			save_manager:_save_manager_start_fresh(target_slot)
+		end
 	elseif action.action == "import" then
-		save_manager:_save_manager_import(tonumber(data), target_slot)
+		if target_slot then
+			save_manager:_save_manager_import(tonumber(data), target_slot)
+		end
 	elseif action.action == "restore_backup" then
 		local entry = save_manager._save_manager_backup_entries and save_manager._save_manager_backup_entries[tonumber(data)]
-		if entry then
+		if entry and target_slot then
 			save_manager:_save_manager_restore_backup(entry, target_slot)
 		end
 	elseif action.action == "retry" then
