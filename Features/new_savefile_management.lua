@@ -88,7 +88,7 @@ local function is_slot_key(key)
 	if type(key) == "number" then
 		return key > 0 and key == math.floor(key)
 	end
-	return type(key) == "string" and key ~= "" and not is_reserved_slot_key(key)
+	return type(key) == "string" and key ~= "" and tonumber(key) == nil and not is_reserved_slot_key(key)
 end
 
 local function get_save_slot_keys(save_slots)
