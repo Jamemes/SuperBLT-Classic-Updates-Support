@@ -168,7 +168,7 @@ Hooks:Add("LocalizationManagerPostInit", "SBLT_CUS_loc", function(...)
 			sblt_cus_save_manager_default_slot_name = "Профиль $SLOT;",
 			sblt_cus_save_manager_no_progress_slots = "Слотов прогресса нет. Добавьте слот, чтобы создать новый профиль.",
 			sblt_cus_save_manager_add_slot = "Добавить слот",
-			sblt_cus_save_manager_rename_slot = "Переим.",
+			sblt_cus_save_manager_rename_slot = "Переименовать",
 			sblt_cus_save_manager_add_slot_title = "Создание слота прогресса",
 			sblt_cus_save_manager_add_slot_confirm = "Создать новый чистый профиль в слоте $SLOT;? Он станет активным профилем.",
 			sblt_cus_save_manager_rename_slot_title = "Переименование слота",
