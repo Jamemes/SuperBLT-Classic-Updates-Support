@@ -242,7 +242,8 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 
 	local delete_width = 27
 	local text_width = w - delete_width - 35
-	local title_text = self:_add_text(row, "title", tostring(slot), 10, 0, text_width, math.floor(h * 0.56), tweak_data.menu.pd2_small_font_size, UI.text)
+	local title_height = math.floor(h * 0.56)
+	local title_text = self:_add_text(row, "title", tostring(slot), 10, 0, text_width, title_height, tweak_data.menu.pd2_small_font_size, UI.text)
 	if subtitle and subtitle ~= "" then
 		self:_add_text(row, "subtitle", subtitle, 10, math.floor(h * 0.52), text_width, math.floor(h * 0.44), math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted)
 	end
@@ -268,6 +269,7 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 			row = row,
 			title_text = title_text,
 			text_width = text_width,
+			title_height = title_height,
 			height = h
 		}
 	}
@@ -330,10 +332,10 @@ function SaveManagerGui:_begin_slot_identifier_edit(data)
 	end
 
 	local width = math.max(48, data.text_width or data.row:w() - 44)
-	local height = math.max(24, (data.height or data.row:h()) - 8)
+	local height = math.max(18, data.title_height or math.floor(data.row:h() * 0.56))
 	local panel = data.row:panel({
 		x = 7,
-		y = 4,
+		y = 0,
 		w = width,
 		h = height,
 		layer = 25
