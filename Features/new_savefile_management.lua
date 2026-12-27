@@ -163,6 +163,11 @@ local function migrate_save_slot_ids(save_slots)
 
 	for key, data in pairs(save_slots) do
 		if is_slot_key(key) and type(data) == "table" then
+			if type(names[key]) ~= "string" or names[key] == "" then
+				if type(data._sblt_cus_slot_name) == "string" and data._sblt_cus_slot_name ~= "" then
+					names[key] = data._sblt_cus_slot_name
+				end
+			end
 			data._sblt_cus_slot_name = nil
 		end
 	end
