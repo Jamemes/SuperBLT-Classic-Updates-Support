@@ -503,16 +503,12 @@ function SavefileManager:_save_manager_rename_slot(target_slot)
 			end
 
 			local name = input_text:gsub("^%s+", ""):gsub("%s+$", "")
-			if name == "" then
-				return
-			end
-
 			local current_slots = Global and Global.save_slots
 			if not slot_exists(current_slots, slot) then
 				return
 			end
 			current_slots._sblt_cus_slot_names = type(current_slots._sblt_cus_slot_names) == "table" and current_slots._sblt_cus_slot_names or {}
-			current_slots._sblt_cus_slot_names[slot] = name
+			current_slots._sblt_cus_slot_names[slot] = name ~= "" and name or nil
 			current_slots[slot]._sblt_cus_slot_name = nil
 			self._save_manager_metadata_dirty = true
 			self:_save()
@@ -521,6 +517,76 @@ function SavefileManager:_save_manager_rename_slot(target_slot)
 	})
 	return true
 end
+function SavefileManager:_save_manager_move_slot(target_slot, direction)
+	local slot = tonumber(target_slot)
+	local step = tonumber(direction)
+	local slots = Global and Global.save_slots
+	if not slot or (step ~= -1 and step ~= 1) or type(slots) ~= "table" or not slot_exists(slots, slot) then
+		return false
+	end
+
+	local indices = get_occupied_slot_indices(slots)
+	local position
+	for index, slot_id in ipairs(indices) do
+		if slot_id == slot then
+			position = index
+			break
+		end
+	end
+	local neighbor = position and indices[position + step]
+	if not neighbor or not slot_exists(slots, neighbor) then
+		return false
+	end
+
+	-- Swap the profile records, not the table keys. The numeric keys remain
+	-- compatible with PAYDAY 2's native save-slot lookup.
+	slots[slot], slots[neighbor] = slots[neighbor], slots[slot]
+
+	-- The display names belong to the profile and must travel with it.
+	local names = type(slots._sblt_cus_slot_names) == "table" and slots._sblt_cus_slot_names
+	if names then
+		names[slot], names[neighbor] = names[neighbor], names[slot]
+	end
+
+	local function swap_slot_reference(value)
+		local reference = tonumber(value)
+		if reference == slot then
+			return neighbor
+		elseif reference == neighbor then
+			return slot
+		end
+		return value
+	end
+
+	-- Keep the active profile, selected target and retry destination attached
+	-- to the same profile after its numeric slot position changes.
+	slots.current_slot = swap_slot_reference(slots.current_slot)
+	if self._save_manager_target_slot ~= nil then
+		self._save_manager_target_slot = swap_slot_reference(self._save_manager_target_slot)
+	end
+	if self._save_manager_retry_slot ~= nil then
+		self._save_manager_retry_slot = swap_slot_reference(self._save_manager_retry_slot)
+	end
+
+	self._save_manager_metadata_dirty = true
+	self:_save()
+
+	local component = get_manager_component()
+	if component then
+		local visible_slots = type(component._get_progress_slots) == "function" and component:_get_progress_slots(slots) or indices
+		local rows_per_page = math.max(1, tonumber(component._slot_rows_per_page) or #visible_slots)
+		for index, slot_id in ipairs(visible_slots) do
+			if tonumber(slot_id) == tonumber(self._save_manager_target_slot) then
+				component._slot_page = math.floor((index - 1) / rows_per_page) + 1
+				break
+			end
+		end
+	end
+
+	self:_save_manager_refresh()
+	return true
+end
+
 function SavefileManager:_save_manager_add_slot()
 	local slots = Global and Global.save_slots
 	if type(slots) ~= "table" then
