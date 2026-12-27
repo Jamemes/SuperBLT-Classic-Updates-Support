@@ -107,7 +107,13 @@ local function migrate_save_slot_ids(save_slots)
 		return false
 	end
 
-	local names = type(save_slots._sblt_cus_slot_names) == "table" and deep_clone(save_slots._sblt_cus_slot_names) or {}
+	local old_names = type(save_slots._sblt_cus_slot_names) == "table" and save_slots._sblt_cus_slot_names or {}
+	local names = {}
+	for key, name in pairs(old_names) do
+		if is_slot_key(key) and type(name) == "string" and name ~= "" then
+			names[key] = name
+		end
+	end
 	local current_slot = save_slots.current_slot
 	local text_slots = {}
 	local key_mapping = {}
@@ -146,7 +152,7 @@ local function migrate_save_slot_ids(save_slots)
 		key_mapping[old_key] = new_index
 		save_slots[new_index] = entry.data
 		save_slots[old_key] = nil
-		local previous_name = names[old_key]
+		local previous_name = old_names[old_key]
 		if type(previous_name) ~= "string" or previous_name == "" then
 			previous_name = old_key
 		end
