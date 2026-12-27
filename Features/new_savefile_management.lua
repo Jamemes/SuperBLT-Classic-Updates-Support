@@ -460,9 +460,14 @@ function SavefileManager:perform_load(cache, progress_port, allow_version_mismat
 				text = notice_text
 			}
 
+			if migrated_slot_ids then
+				self._save_manager_metadata_dirty = true
+				self:_save()
+			end
+
 			if type(self.show_save_manager) == "function" then
 				self:show_save_manager({
-					target_slot = initial_slot,
+					target_slot = nil,
 					startup_notice = self._save_manager_startup_notice,
 					defer_until_main_menu = true,
 					refresh = true
