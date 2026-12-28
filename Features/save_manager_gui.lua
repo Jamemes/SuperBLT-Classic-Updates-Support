@@ -341,7 +341,7 @@ function SaveManagerGui:_add_slot_legend_item(parent, key_labels, description, x
 	local h = 12
 	local font_size = math.max(8, math.min(9, math.floor(tweak_data.menu.pd2_small_font_size * 0.45)))
 	local labels = type(key_labels) == "table" and key_labels or {key_labels}
-	local control_width = math.floor(w * 0.38)
+	local control_width = math.floor(w * 0.35)
 	local cursor_x = x
 	local control_right = x + control_width
 	local gap = 3
