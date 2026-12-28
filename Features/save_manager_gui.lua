@@ -273,19 +273,21 @@ function SaveManagerGui:_add_import_slot_row(parent, source_slot, origin, x, y, 
 		tweak_data.menu.pd2_small_font_size,
 		UI.text
 	)
-	local description = self:_add_text(
-		row,
-		"import_origin",
-		loc("sblt_cus_save_manager_import_slot_origin", {ORIGIN = tostring(origin or "")}),
-		title_width + 18,
-		0,
-		math.max(20, w - title_width - 30),
-		h,
-		math.max(8, math.floor(tweak_data.menu.pd2_small_font_size * 0.5)),
-		UI.muted,
-		"right"
-	)
-	description:set_alpha(0.6)
+	if type(origin) == "string" and origin ~= "" then
+		local description = self:_add_text(
+			row,
+			"import_origin",
+			loc("sblt_cus_save_manager_import_slot_origin", {ORIGIN = origin}),
+			title_width + 18,
+			0,
+			math.max(20, w - title_width - 30),
+			h,
+			math.max(8, math.floor(tweak_data.menu.pd2_small_font_size * 0.7)),
+			Color("C0C7CF"),
+			"right"
+		)
+		description:set_alpha(0.6)
+	end
 
 	if action then
 		self._actions[#self._actions + 1] = {
@@ -326,7 +328,7 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 		x = x, y = y, w = w, h = h,
 		layer = 10
 	})
-	local target_color = Color("7B8794")
+	local target_color = Color("6E7A87")
 	local row_base_color = is_target and target_color or UI.panel_alt
 	local background = row:rect({
 		color = row_base_color,
@@ -356,12 +358,10 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 	end
 	local text_width = math.max(50, text_right_edge - 10)
 	local title_height = math.floor(h * 0.56)
-	local title_color = is_target and UI.background or UI.text
-	local subtitle_color = is_target and UI.background or UI.muted
-	local title_text = self:_add_text(row, "title", title, 10, 0, text_width, title_height, tweak_data.menu.pd2_small_font_size, title_color)
+	local title_text = self:_add_text(row, "title", title, 10, 0, text_width, title_height, tweak_data.menu.pd2_small_font_size, UI.text)
 	local subtitle_text
 	if subtitle and subtitle ~= "" then
-		subtitle_text = self:_add_text(row, "subtitle", subtitle, 10, math.floor(h * 0.52), text_width, math.floor(h * 0.44), math.max(11, tweak_data.menu.pd2_small_font_size - 4), subtitle_color)
+		subtitle_text = self:_add_text(row, "subtitle", subtitle, 10, math.floor(h * 0.52), text_width, math.floor(h * 0.44), math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted)
 	end
 
 	self._slot_rows[slot] = {
@@ -763,7 +763,10 @@ function SaveManagerGui:refresh()
 		local last = math.min(#import_slots, first + import_row_count - 1)
 		for index = first, last do
 			local source_slot = import_slots[index]
-			local source_label = external_slot_names[source_slot] or loc("sblt_cus_save_manager_external")
+			local source_label = external_slot_names[source_slot]
+			if not source_label or source_label == loc("sblt_cus_save_manager_external") then
+				source_label = nil
+			end
 			self:_add_import_slot_row(
 				imports_panel,
 				source_slot,
