@@ -517,49 +517,36 @@ function SavefileManager:_save_manager_rename_slot(target_slot)
 	})
 	return true
 end
-function SavefileManager:_save_manager_move_slot(target_slot, direction)
-	local slot = tonumber(target_slot)
-	local step = tonumber(direction)
+function SavefileManager:_save_manager_swap_slots(source_slot, target_slot)
+	local source = tonumber(source_slot)
+	local target = tonumber(target_slot)
 	local slots = Global and Global.save_slots
-	if not slot or (step ~= -1 and step ~= 1) or type(slots) ~= "table" or not slot_exists(slots, slot) then
+	if not source or not target or source == target or type(slots) ~= "table"
+		or not slot_exists(slots, source) or not slot_exists(slots, target) then
 		return false
 	end
 
-	local indices = get_occupied_slot_indices(slots)
-	local position
-	for index, slot_id in ipairs(indices) do
-		if slot_id == slot then
-			position = index
-			break
-		end
-	end
-	local neighbor = position and indices[position + step]
-	if not neighbor or not slot_exists(slots, neighbor) then
-		return false
-	end
+	-- Swap profile records, not the numeric table keys. This preserves the
+	-- native PAYDAY 2 save-slot structure while changing their visible order.
+	slots[source], slots[target] = slots[target], slots[source]
 
-	-- Swap the profile records, not the table keys. The numeric keys remain
-	-- compatible with PAYDAY 2's native save-slot lookup.
-	slots[slot], slots[neighbor] = slots[neighbor], slots[slot]
-
-	-- The display names belong to the profile and must travel with it.
+	-- Custom names are profile metadata and must move with their profile.
 	local names = type(slots._sblt_cus_slot_names) == "table" and slots._sblt_cus_slot_names
 	if names then
-		names[slot], names[neighbor] = names[neighbor], names[slot]
+		names[source], names[target] = names[target], names[source]
 	end
 
 	local function swap_slot_reference(value)
 		local reference = tonumber(value)
-		if reference == slot then
-			return neighbor
-		elseif reference == neighbor then
-			return slot
+		if reference == source then
+			return target
+		elseif reference == target then
+			return source
 		end
 		return value
 	end
 
-	-- Keep the active profile, selected target and retry destination attached
-	-- to the same profile after its numeric slot position changes.
+	-- Keep references attached to the same profile after the drop.
 	slots.current_slot = swap_slot_reference(slots.current_slot)
 	if self._save_manager_target_slot ~= nil then
 		self._save_manager_target_slot = swap_slot_reference(self._save_manager_target_slot)
@@ -573,10 +560,10 @@ function SavefileManager:_save_manager_move_slot(target_slot, direction)
 
 	local component = get_manager_component()
 	if component then
-		local visible_slots = type(component._get_progress_slots) == "function" and component:_get_progress_slots(slots) or indices
+		local visible_slots = type(component._get_progress_slots) == "function" and component:_get_progress_slots(slots) or {}
 		local rows_per_page = math.max(1, tonumber(component._slot_rows_per_page) or #visible_slots)
 		for index, slot_id in ipairs(visible_slots) do
-			if tonumber(slot_id) == tonumber(neighbor) then
+			if tonumber(slot_id) == target then
 				component._slot_page = math.floor((index - 1) / rows_per_page) + 1
 				break
 			end
