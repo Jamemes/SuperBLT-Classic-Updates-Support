@@ -593,9 +593,9 @@ function SavefileManager:_save_manager_add_slot()
 					text = loc("dialog_yes"),
 					callback_func = function()
 						local latest_slots = Global and Global.save_slots
-					if type(latest_slots) ~= "table" or latest_slots[new_slot_id] ~= nil then
-						return
-					end
+						if type(latest_slots) ~= "table" or latest_slots[new_slot_id] ~= nil then
+							return
+						end
 
 						-- Keep a numeric empty placeholder; the player must load it before
 						-- any live progress data is created for this profile.
