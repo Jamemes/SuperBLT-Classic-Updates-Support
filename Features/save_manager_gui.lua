@@ -121,6 +121,17 @@ function SaveManagerGui:_add_text(parent, name, value, x, y, w, h, size, color, 
 	})
 end
 
+function SaveManagerGui:close()
+	if self._slot_name_edit then
+		self:_clear_inline_name_edit()
+	end
+	self._dragging_slot = nil
+	self._drag_hover_slot = nil
+	self._drag_ghost_snapshot = nil
+	self:_remove_drag_ghost()
+	return SaveManagerGui.super.close(self)
+end
+
 function SaveManagerGui:_sync_startup_exit_button()
 	local save_manager = manager()
 	local requires_slot_selection = save_manager
