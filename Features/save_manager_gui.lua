@@ -336,7 +336,7 @@ function SaveManagerGui:_add_slot_status_badge(parent, label, right_edge, y, h, 
 	return x - 3
 end
 
-function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h, accent, edit_value, edit_prefix, is_active, is_target)
+function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, save_time, x, y, w, h, accent, edit_value, edit_prefix, is_active, is_target)
 	local row = parent:panel({
 		x = x, y = y, w = w, h = h,
 		layer = 10
@@ -359,6 +359,7 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 	local badge_height = math.max(15, math.min(20, h - 12))
 	local badge_y = math.floor((h - badge_height) / 2)
 	local text_right_edge = delete_x - 8
+	local active_badge_left
 	if is_active then
 		text_right_edge = self:_add_slot_status_badge(
 			row,
@@ -368,8 +369,41 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 			badge_height,
 			UI.green
 		)
+		active_badge_left = text_right_edge + 3
 	end
+
+	-- Keep the save timestamp on the same horizontal line as ACTIVE and
+	-- center it within the slot row. The green matches the ACTIVE badge.
+	local date_time_x
+	local date_time_width = 0
+	if type(save_time) == "string" and save_time ~= "" then
+		local row_center = math.floor(w / 2)
+		local date_time_right_limit = active_badge_left and (active_badge_left - 8) or (w - 12)
+		local available_center_width = math.max(0, (date_time_right_limit - row_center) * 2)
+		date_time_width = math.min(170, math.floor(w * 0.38), available_center_width)
+		if date_time_width >= 60 then
+			date_time_x = math.floor(row_center - date_time_width / 2)
+			self:_add_text(
+				row,
+				"save_time",
+				save_time,
+				date_time_x,
+				badge_y,
+				date_time_width,
+				badge_height,
+				math.max(9, tweak_data.menu.pd2_small_font_size - 5),
+				UI.green,
+				"center"
+			)
+		else
+			date_time_x = nil
+		end
+	end
+
 	local text_width = math.max(50, text_right_edge - 10)
+	if date_time_x then
+		text_width = math.max(50, math.min(text_width, date_time_x - 18))
+	end
 	local title_height = math.floor(h * 0.56)
 	local title_text = self:_add_text(row, "title", title, 10, 0, text_width, title_height, tweak_data.menu.pd2_small_font_size, UI.text)
 	local subtitle_text
@@ -561,7 +595,7 @@ function SaveManagerGui:refresh()
 	local error_h = save_manager._save_manager_error_status and 58 or 0
 	local content_y = header_h + notice_h + error_h + (error_h > 0 and 8 or 0) + 6
 	local content_h = math.max(150, height - content_y - margin - 44)
-	local left_w = math.floor((width - margin * 2 - gap) * 0.39)
+	local left_w = math.floor((width - margin * 2 - gap) * 0.52)
 	local right_x = margin + left_w + gap
 	local right_w = width - right_x - margin
 
@@ -623,23 +657,30 @@ function SaveManagerGui:refresh()
 		content_h,
 		loc("sblt_cus_save_manager_slots_help")
 	)
-	local slot_summary = loc("sblt_cus_save_manager_slot_summary", {
-		ACTIVE = active_slot_label,
-		TARGET = target_slot_label
-})
-	self:_add_text(slots_panel, "slot_summary", slot_summary, 10, 44, left_w - 108, 18, math.max(11, tweak_data.menu.pd2_small_font_size - 3), UI.muted)
+	self:_add_text(
+		slots_panel,
+		"slot_controls_legend",
+		loc("sblt_cus_save_manager_slots_controls"),
+		10,
+		44,
+		left_w - 108,
+		18,
+		math.max(10, tweak_data.menu.pd2_small_font_size - 5),
+		UI.muted
+	)
 
 	local slot_button_y = content_h - 68
 	local start_fresh_button_y = content_h - 35
-	local add_slot_row_height = 36
+	local add_slot_row_height = 28
 	local slot_area_y = 66
-	local slot_row_height = 36
-	local slot_rows_h = slot_row_height + 3
-	-- Use all available vertical space up to Load Selected Slot. Reserve only
-	-- the height of the Add Slot row and its gap for the final page.
+	-- Always show ten progress slots per page. Row height adapts to the
+	-- available panel height, while reserving room for Add Slot on the last page.
 	local slot_area_bottom = slot_button_y - 8
-	local slot_area_h = math.max(slot_rows_h, slot_area_bottom - slot_area_y - add_slot_row_height - 3)
-	local slot_rows_per_page = math.max(1, math.floor(slot_area_h / slot_rows_h))
+	local available_for_ten_slots = slot_area_bottom - slot_area_y - add_slot_row_height - 3
+	local slot_rows_h = math.max(19, math.min(35, math.floor(available_for_ten_slots / 10)))
+	local slot_row_height = math.max(16, slot_rows_h - 3)
+	slot_rows_h = slot_row_height + 3
+	local slot_rows_per_page = 10
 	local slot_pages = math.max(1, math.ceil(#occupied_slots / slot_rows_per_page))
 	self._slot_page = math.max(1, math.min(tonumber(self._slot_page) or 1, slot_pages))
 	self._slot_page_count = slot_pages
@@ -685,9 +726,8 @@ function SaveManagerGui:refresh()
 			local title = slot_name
 			local edit_prefix = ""
 			local subtitle = data.game_version and tostring(data.game_version) or ""
-			if data.save_time then
-				subtitle = subtitle ~= "" and (subtitle .. "  |  " .. tostring(data.save_time)) or tostring(data.save_time)
-			elseif count_items(data) == 0 then
+			local save_time = data.save_time and tostring(data.save_time) or nil
+			if subtitle == "" and count_items(data) == 0 then
 				subtitle = loc("sblt_cus_save_manager_empty")
 			end
 			local accent = is_active and UI.green or (is_target and Color("AEB7C1") or UI.blue)
@@ -696,6 +736,7 @@ function SaveManagerGui:refresh()
 				slot,
 				title,
 				subtitle,
+				save_time,
 				8,
 				slot_area_y + (index - first) * slot_rows_h,
 				left_w - 16,
@@ -1593,7 +1634,7 @@ function SaveManagerGui:_scroll_list(direction, x, y)
 	local error_h = save_manager._save_manager_error_status and 58 or 0
 	local content_y = header_h + notice_h + error_h + (error_h > 0 and 8 or 0) + 6
 	local content_h = math.max(150, height - content_y - margin - 44)
-	local left_w = math.floor((width - margin * 2 - gap) * 0.39)
+	local left_w = math.floor((width - margin * 2 - gap) * 0.52)
 	local right_x = margin + left_w + gap
 	local right_w = width - right_x - margin
 	local import_h = math.floor((content_h - 10) * 0.57)
