@@ -1099,8 +1099,13 @@ function SaveManagerGui:_finish_inline_name_edit(save_changes)
 
 	local slot = edit.slot
 	local value = edit.text and alive(edit.text) and edit.text:text() or edit.original_value
+	local original_value = tostring(edit.original_value or "")
+	local normalized_value = tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	local normalized_original = original_value:gsub("^%s+", ""):gsub("%s+$", "")
+	local has_changes = normalized_value ~= normalized_original
+
 	self:_clear_inline_name_edit()
-	if save_changes then
+	if save_changes and has_changes then
 		local save_manager = manager()
 		if save_manager and type(save_manager._save_manager_set_slot_name) == "function" then
 			save_manager:_save_manager_set_slot_name(slot, value)
@@ -1108,6 +1113,8 @@ function SaveManagerGui:_finish_inline_name_edit(save_changes)
 			self:refresh()
 		end
 	else
+		-- Refresh the row without touching save metadata when the text did not
+		-- meaningfully change (including an unchanged empty value).
 		self:refresh()
 	end
 	return true
