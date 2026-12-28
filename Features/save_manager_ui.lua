@@ -3,21 +3,6 @@
 
 local SAVE_MANAGER_NODE = "sblt_cus_save_manager"
 
-local external_slot_names = {
-	[98] = "Vanilla",
-	[97] = "Tournament",
-	[37] = "Update 37.1",
-	[69] = "Update 69",
-	[76] = "Update 76",
-	[77] = "Restoration Mod",
-	[24] = "Original Pack",
-	[26] = "Classic Heisting",
-	[21] = "Eclipse",
-	[96] = "VR Beta",
-	[12] = "VR Settings",
-	[11] = "Update 24.2",
-	[0] = "Vanilla Settings"
-}
 
 local function loc(key, macros)
 	return managers.localization:text(key, macros)
@@ -119,15 +104,6 @@ local function get_slot_name(slots, data, slot)
 	return name
 end
 
-local function external_slot_exists(slot_data)
-	if slot_data == true then
-		return true
-	end
-	if type(slot_data) == "table" then
-		return slot_data.status ~= "FILE_NOT_FOUND" and slot_data.status ~= "NO_RESULT"
-	end
-	return false
-end
 
 function SavefileManager:_save_manager_scan_sources()
 	if self._save_manager_scan_loading then
