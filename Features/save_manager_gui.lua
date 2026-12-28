@@ -6,6 +6,7 @@ SaveManagerGui = SaveManagerGui or class(MenuGuiComponentGeneric)
 
 local SAVE_MANAGER_NODE = "sblt_cus_save_manager"
 local LEFT_MOUSE = Idstring("0")
+local RIGHT_MOUSE = Idstring("1")
 local ROW_HEIGHT = 36
 local UI = {
 	background = Color("111720"),
@@ -39,13 +40,6 @@ local external_slot_names = {
 
 local function manager()
 	return managers.savefile
-end
-
-local function manager_time()
-	local ok, value = pcall(function()
-		return TimerManager:main():time()
-	end)
-	return ok and tonumber(value) or os.clock()
 end
 
 local function loc(key, macros)
@@ -101,8 +95,10 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 	self._slot_page = 1
 	self._backup_page_by_kind = {daily = 1, weekly = 1, monthly = 1}
 	self._actions = {}
+	self._slot_rows = {}
 	self._hovered_action = nil
-	self._last_slot_title_click = nil
+	self._dragging_slot = nil
+	self._drag_hover_slot = nil
 	self:refresh()
 end
 
@@ -232,7 +228,7 @@ function SaveManagerGui:_add_row(parent, title, subtitle, x, y, w, h, action, da
 	return row
 end
 
-function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h, accent, can_move_up, can_move_down)
+function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h, accent)
 	local row = parent:panel({
 		x = x, y = y, w = w, h = h,
 		layer = 10
@@ -249,18 +245,19 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 	})
 
 	local delete_width = 27
-	local move_width = 24
-	local action_gap = 4
 	local delete_x = w - delete_width - 4
-	local down_x = delete_x - action_gap - move_width
-	local up_x = down_x - action_gap - move_width
-	local text_width = math.max(50, up_x - 18)
+	local text_width = math.max(50, delete_x - 18)
 	local title_height = math.floor(h * 0.56)
 	self:_add_text(row, "title", title, 10, 0, text_width, title_height, tweak_data.menu.pd2_small_font_size, UI.text)
 	if subtitle and subtitle ~= "" then
 		self:_add_text(row, "subtitle", subtitle, 10, math.floor(h * 0.52), text_width, math.floor(h * 0.44), math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted)
 	end
 
+	self._slot_rows[slot] = {
+		panel = row,
+		background = background,
+		base_color = UI.panel_alt
+	}
 	self._actions[#self._actions + 1] = {
 		panel = row,
 		background = background,
@@ -269,8 +266,8 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 		base_color = UI.panel_alt
 	}
 
-	-- The title has a dedicated hit area: one click selects the profile,
-	-- while a second click on the same title opens the rename input.
+	-- Right-click this title to rename. Left-click anywhere in the row to
+	-- select it or drag it onto another visible slot.
 	local title_hitbox = row:panel({
 		name = "slot_title_hitbox_" .. tostring(slot),
 		x = 10,
@@ -285,15 +282,17 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 		data = slot
 	}
 
-	self:_add_button(row, "↑", up_x, 4, move_width, h - 8, "move_slot", {
-		slot = slot,
-		direction = -1
-	}, Color("293B49"), not can_move_up)
-	self:_add_button(row, "↓", down_x, 4, move_width, h - 8, "move_slot", {
-		slot = slot,
-		direction = 1
-	}, Color("293B49"), not can_move_down)
-	self:_add_button(row, "X", delete_x, 4, delete_width, h - 8, "delete_slot", slot, Color("56343A"))
+	self:_add_button(
+		row,
+		"X",
+		delete_x,
+		4,
+		delete_width,
+		h - 8,
+		"delete_slot",
+		slot,
+		Color("56343A")
+	)
 	return row
 end
 function SaveManagerGui:_add_add_slot_row(parent, x, y, w, h)
@@ -389,6 +388,7 @@ function SaveManagerGui:refresh()
 	self:_sync_startup_exit_button()
 	self._root:clear()
 	self._actions = {}
+	self._slot_rows = {}
 	self._hovered_action = nil
 
 	local save_manager = manager()
@@ -486,12 +486,13 @@ function SaveManagerGui:refresh()
 	local slot_button_y = content_h - 68
 	local start_fresh_button_y = content_h - 35
 	local add_slot_row_height = 36
-	local add_slot_y_limit = content_h - 103
 	local slot_area_y = 66
 	local slot_row_height = 36
 	local slot_rows_h = slot_row_height + 3
-	-- Reserve space for one Add Slot row, placed only after the final profile.
-	local slot_area_h = math.max(slot_rows_h, add_slot_y_limit - slot_area_y - add_slot_row_height - 7)
+	-- Use all available vertical space up to Load Selected Slot. Reserve only
+	-- the height of the Add Slot row and its gap for the final page.
+	local slot_area_bottom = slot_button_y - 8
+	local slot_area_h = math.max(slot_rows_h, slot_area_bottom - slot_area_y - add_slot_row_height - 3)
 	local slot_rows_per_page = math.max(1, math.floor(slot_area_h / slot_rows_h))
 	local slot_pages = math.max(1, math.ceil(#occupied_slots / slot_rows_per_page))
 	self._slot_page = math.max(1, math.min(tonumber(self._slot_page) or 1, slot_pages))
@@ -559,9 +560,7 @@ function SaveManagerGui:refresh()
 				slot_area_y + (index - first) * slot_rows_h,
 				left_w - 16,
 				slot_row_height,
-				accent,
-				index > 1,
-				index < #occupied_slots
+				accent
 			)
 		end
 	end
@@ -816,7 +815,34 @@ function SaveManagerGui:_handle_action(action)
 	end
 end
 
+function SaveManagerGui:_find_slot_row(x, y)
+	for slot, row_data in pairs(self._slot_rows or {}) do
+		if row_data.panel and alive(row_data.panel) and row_data.panel:inside(x, y) then
+			return slot
+		end
+	end
+	return nil
+end
+
 function SaveManagerGui:mouse_moved(button, x, y)
+	if self._dragging_slot ~= nil then
+		local target_slot = self:_find_slot_row(x, y)
+		self._drag_hover_slot = target_slot
+
+		for slot, row_data in pairs(self._slot_rows or {}) do
+			if row_data.background and alive(row_data.background) then
+				if slot == self._dragging_slot then
+					row_data.background:set_color(UI.accent)
+				elseif target_slot ~= nil and slot == target_slot then
+					row_data.background:set_color(UI.warning)
+				else
+					row_data.background:set_color(row_data.base_color or UI.panel_alt)
+				end
+			end
+		end
+		return true, "link"
+	end
+
 	local used, pointer = SaveManagerGui.super.mouse_moved(self, button, x, y)
 	if used then return used, pointer end
 	if managers.menu_scene and managers.menu_scene:input_focus() then return false end
@@ -846,40 +872,39 @@ end
 
 function SaveManagerGui:mouse_pressed(button, x, y)
 	SaveManagerGui.super.mouse_pressed(self, button, x, y)
-	if button ~= LEFT_MOUSE then return end
 	if managers.menu_scene and managers.menu_scene:input_focus() then return false end
 
 	local action = self:_find_action(x, y)
+	if button == RIGHT_MOUSE then
+		if action and action.action == "slot_title" then
+			local save_manager = manager()
+			if save_manager then
+				save_manager:_save_manager_rename_slot(action.data)
+			end
+			return true
+		end
+		return false
+	end
+
+	if button ~= LEFT_MOUSE then return end
 	if action then
-		if action.action == "slot_title" then
-			local now = manager_time()
-			local previous = self._last_slot_title_click
-			if previous and previous.slot == action.data and now - previous.time <= 0.5 then
-				self._last_slot_title_click = nil
-				local save_manager = manager()
-				if save_manager then
-					save_manager:_save_manager_rename_slot(action.data)
-				end
-			else
-				self._last_slot_title_click = {
-					slot = action.data,
-					time = now
-				}
-				local save_manager = manager()
-				if save_manager then
-					save_manager._save_manager_target_slot = action.data
-					self:refresh()
+		if action.action == "slot_title" or action.action == "select_slot" then
+			local save_manager = manager()
+			if save_manager then
+				save_manager._save_manager_target_slot = action.data
+				self._dragging_slot = action.data
+				self._drag_hover_slot = action.data
+				local row_data = self._slot_rows and self._slot_rows[action.data]
+				if row_data and row_data.background and alive(row_data.background) then
+					row_data.background:set_color(UI.accent)
 				end
 			end
 			return true
 		end
 
-		self._last_slot_title_click = nil
 		self:_handle_action(action)
 		return true
 	end
-
-	self._last_slot_title_click = nil
 end
 
 function SaveManagerGui:mouse_clicked(o, button, x, y)
@@ -896,7 +921,27 @@ function SaveManagerGui:mouse_clicked(o, button, x, y)
 end
 
 function SaveManagerGui:mouse_released(button, x, y)
-	return SaveManagerGui.super.mouse_released(self, button, x, y)
+	if button ~= LEFT_MOUSE or self._dragging_slot == nil then
+		return SaveManagerGui.super.mouse_released(self, button, x, y)
+	end
+
+	local source_slot = self._dragging_slot
+	local target_slot = self:_find_slot_row(x, y) or self._drag_hover_slot
+	self._dragging_slot = nil
+	self._drag_hover_slot = nil
+
+	local save_manager = manager()
+	if save_manager then
+		if target_slot ~= nil and target_slot ~= source_slot then
+			save_manager:_save_manager_swap_slots(source_slot, target_slot)
+		else
+			save_manager._save_manager_target_slot = source_slot
+			self:refresh()
+		end
+	end
+
+	SaveManagerGui.super.mouse_released(self, button, x, y)
+	return true
 end
 
 function SaveManagerGui:_scroll_list(direction, x, y)
