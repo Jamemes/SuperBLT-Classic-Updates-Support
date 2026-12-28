@@ -337,21 +337,55 @@ function SaveManagerGui:_add_slot_status_badge(parent, label, right_edge, y, h, 
 end
 
 
-function SaveManagerGui:_add_slot_legend_item(parent, key_labels, description, x, y, w, color)
-	local h = 12
-	local font_size = math.max(8, math.min(9, math.floor(tweak_data.menu.pd2_small_font_size * 0.45)))
+function SaveManagerGui:_measure_slot_legend_text(parent, value, font_size)
+	local measure = parent:text({
+		text = tostring(value or ""),
+		x = 0,
+		y = 0,
+		w = 1024,
+		h = 32,
+		font = tweak_data.menu.pd2_medium_font,
+		font_size = font_size,
+		color = UI.muted,
+		word_wrap = false,
+		layer = 1
+	})
+	ExtendedPanel.make_fine_text(measure)
+	local measured_width = math.ceil(measure:w())
+	parent:remove(measure)
+	return measured_width
+end
+
+function SaveManagerGui:_measure_slot_legend_entry(parent, key_labels, description, font_size)
 	local labels = type(key_labels) == "table" and key_labels or {key_labels}
-	local control_width = math.floor(w * 0.35)
+	local control_width = 0
+	local plus_width = self:_measure_slot_legend_text(parent, "+", font_size)
+
+	for index, key_label in ipairs(labels) do
+		control_width = control_width + self:_measure_slot_legend_text(parent, key_label, font_size) + 10
+		if index < #labels then
+			control_width = control_width + plus_width + 4
+		end
+	end
+
+	return {
+		key_labels = labels,
+		description = description,
+		control_width = control_width,
+		description_width = self:_measure_slot_legend_text(parent, description, font_size)
+	}
+end
+
+function SaveManagerGui:_add_slot_legend_item(parent, entry, x, y, control_width, description_width, color, font_size)
+	local h = 16
+	local labels = entry.key_labels
 	local cursor_x = x
-	local control_right = x + control_width
-	local gap = 3
+	local key_gap = 2
+	local plus_width = self:_measure_slot_legend_text(parent, "+", font_size)
 
 	for index, key_label in ipairs(labels) do
 		local key_text = tostring(key_label or "")
-		local key_length = utf8.len(key_text) or #key_text
-		local key_width = math.max(24, math.ceil(key_length * font_size * 0.52 + 8))
-		key_width = math.min(key_width, math.max(22, control_right - cursor_x))
-
+		local key_width = self:_measure_slot_legend_text(parent, key_text, font_size) + 10
 		local badge = parent:panel({
 			x = cursor_x,
 			y = y,
@@ -369,31 +403,34 @@ function SaveManagerGui:_add_slot_legend_item(parent, key_labels, description, x
 			w = 2,
 			layer = 1
 		})
-		self:_add_text(badge, "key", key_text, 3, 0, key_width - 6, h, font_size, color or UI.accent, "center")
+		local key_object = self:_add_text(badge, "key", key_text, 3, 0, key_width - 6, h, font_size, color or UI.accent, "center")
+		ExtendedPanel.make_fine_text(key_object)
+		key_object:set_x(math.floor((key_width - key_object:w()) / 2))
 		cursor_x = cursor_x + key_width
 
 		if index < #labels then
-			local plus_width = 8
-			self:_add_text(parent, "legend_plus_" .. tostring(y), "+", cursor_x, y, plus_width, h, font_size, UI.muted, "center")
-			cursor_x = cursor_x + plus_width
+			local plus_x = cursor_x + key_gap
+			self:_add_text(parent, "legend_plus_" .. tostring(y), "+", plus_x, y, plus_width, h, font_size, UI.muted, "center")
+			cursor_x = plus_x + plus_width + key_gap
 		end
-		cursor_x = cursor_x + gap
 	end
 
-	self:_add_text(
+	local description_right = x + control_width + 8 + description_width
+	local description_object = self:_add_text(
 		parent,
 		"legend_" .. table.concat(labels, "_"):lower(),
-		description,
-		x + control_width + 5,
+		entry.description,
+		description_right - entry.description_width,
 		y,
-		math.max(0, w - control_width - 5),
+		entry.description_width,
 		h,
 		font_size,
 		UI.muted,
 		"right"
 	)
+	ExtendedPanel.make_fine_text(description_object)
+	description_object:set_x(description_right - description_object:w())
 end
-
 
 function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, save_time, x, y, w, h, accent, edit_value, edit_prefix, is_active, is_target)
 	local row = parent:panel({
