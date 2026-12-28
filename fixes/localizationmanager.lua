@@ -192,7 +192,7 @@ Hooks:Add("LocalizationManagerPostInit", "SBLT_CUS_loc", function(...)
 			sblt_cus_save_manager_slots_controls = "Переименование: Enter - сохранить | Esc - отменить | Колесо мыши - страницы.",
 			sblt_cus_save_manager_legend_select = "Выбрать",
 			sblt_cus_save_manager_legend_swap = "Обмен",
-			sblt_cus_save_manager_legend_rename = "Имя",
+			sblt_cus_save_manager_legend_rename = "Переим.",
 			sblt_cus_save_manager_legend_save = "Сохранить",
 			sblt_cus_save_manager_legend_cancel = "Отмена",
 			sblt_cus_save_manager_legend_pages = "Страницы",
