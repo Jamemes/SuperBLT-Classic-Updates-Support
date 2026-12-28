@@ -1152,8 +1152,6 @@ function SavefileManager:update(t, dt)
 		local check_t = 3
 		if check_t < main_time - self._show_gui_time then
 			self._hide_gui_time = main_time
-		elseif main_time - self._show_gui_time > 1 then
-			self._hide_gui_time = self._show_gui_time + check_t
 		else
 			self._hide_gui_time = self._show_gui_time + check_t
 		end
