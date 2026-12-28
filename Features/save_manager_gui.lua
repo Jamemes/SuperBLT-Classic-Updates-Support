@@ -652,7 +652,7 @@ function SaveManagerGui:refresh()
 		self:_add_add_slot_row(slots_panel, 8, add_slot_y, left_w - 16, add_slot_row_height)
 	end
 
-	local load_label = target_slot and loc("sblt_cus_save_manager_load_selected") or loc("sblt_cus_choose_slot")
+	local load_label = utf8.to_upper(target_slot and loc("sblt_cus_save_manager_load_selected") or loc("sblt_cus_choose_slot"))
 	self:_add_button(
 		slots_panel,
 		load_label,
@@ -667,7 +667,7 @@ function SaveManagerGui:refresh()
 	)
 	self:_add_button(
 		slots_panel,
-		loc("sblt_cus_save_manager_start_fresh"),
+		utf8.to_upper(loc("sblt_cus_save_manager_start_fresh")),
 		8,
 		start_fresh_button_y,
 		left_w - 16,
