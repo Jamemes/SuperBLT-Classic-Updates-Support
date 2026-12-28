@@ -373,7 +373,16 @@ local function has_progress_slot_data(data)
 
 	for key, value in pairs(data) do
 		if key ~= "current_slot" and key ~= "_sblt_cus_slot_names" and type(value) == "table" then
-			return true
+			local numeric_key = tonumber(key)
+			if numeric_key then
+				if numeric_key > 0 and numeric_key == math.floor(numeric_key) then
+					return true
+				end
+			elseif type(key) == "string" and key ~= "" then
+				-- Older profiles used non-numeric string identifiers. They are
+				-- migrated to positive numeric indices by perform_load().
+				return true
+			end
 		end
 	end
 
@@ -528,12 +537,16 @@ end
 
 local function choose_restore_active_slot(manager, data)
 	local current_slot = data.current_slot
-	if current_slot ~= nil and type(data[current_slot]) == "table" then
+	local current_numeric = tonumber(current_slot)
+	local current_is_valid_key = current_slot ~= nil
+		and (not current_numeric or (current_numeric > 0 and current_numeric == math.floor(current_numeric)))
+	if current_is_valid_key and type(data[current_slot]) == "table" then
 		return current_slot
 	end
 
 	local preferred_slot = tonumber(manager._save_manager_target_slot)
-	if preferred_slot and type(data[preferred_slot]) == "table" then
+	if preferred_slot and preferred_slot > 0 and preferred_slot == math.floor(preferred_slot)
+		and type(data[preferred_slot]) == "table" then
 		data.current_slot = preferred_slot
 		log_backup("backup had no valid active slot; using the selected target slot " .. tostring(preferred_slot))
 		return preferred_slot
@@ -548,7 +561,8 @@ local function choose_restore_active_slot(manager, data)
 				if not first_numeric_key or numeric_key < tonumber(first_numeric_key) then
 					first_numeric_key = key
 				end
-			elseif type(key) == "string" and (not first_string_key or key < first_string_key) then
+			elseif type(key) == "string" and key ~= "" and not numeric_key
+				and (not first_string_key or key < first_string_key) then
 				first_string_key = key
 			end
 		end
