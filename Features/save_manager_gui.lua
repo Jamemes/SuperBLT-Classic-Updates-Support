@@ -1140,10 +1140,6 @@ function SaveManagerGui:_handle_action(action)
 		if target_slot then
 			save_manager:_save_manager_load_selected_slot(target_slot)
 		end
-	elseif action.action == "move_slot" then
-		if type(data) == "table" then
-			save_manager:_save_manager_move_slot(data.slot, data.direction)
-		end
 	elseif action.action == "delete_slot" then
 		save_manager:_save_manager_delete_slot(data)
 	elseif action.action == "add_slot" then
@@ -1743,13 +1739,13 @@ function SaveManagerGui:mouse_released(o, button, x, y)
 		return true
 	end
 	if button ~= LEFT_MOUSE then
-		return SaveManagerGui.super.mouse_released(self, o, button, x, y)
+		return SaveManagerGui.super.mouse_released(self, button, x, y)
 	end
 
 	if self._slot_drag_pending and self._dragging_slot == nil then
 		local pending = self._slot_drag_pending
 		self._slot_drag_pending = nil
-		SaveManagerGui.super.mouse_released(self, o, button, x, y)
+		SaveManagerGui.super.mouse_released(self, button, x, y)
 		local save_manager = manager()
 		if save_manager then
 			save_manager._save_manager_target_slot = pending.slot
@@ -1759,18 +1755,18 @@ function SaveManagerGui:mouse_released(o, button, x, y)
 	end
 
 	if self._dragging_slot == nil then
-		return SaveManagerGui.super.mouse_released(self, o, button, x, y)
+		return SaveManagerGui.super.mouse_released(self, button, x, y)
 	end
 
 	local source_slot = self._dragging_slot
-	-- PAYDAY 2 passes mouse release as (o, button, x, y). Keep the object
-	-- argument so the pointer coordinates are not shifted.
+	-- The component manager passes (o, button, x, y), while the generic
+	-- parent handler only accepts (button, x, y).
 	local target_slot = self:_find_slot_row(x, y)
 	self._dragging_slot = nil
 	self._drag_hover_slot = nil
 	self:_remove_drag_ghost()
 	self._drag_ghost_snapshot = nil
-	SaveManagerGui.super.mouse_released(self, o, button, x, y)
+	SaveManagerGui.super.mouse_released(self, button, x, y)
 
 	local save_manager = manager()
 	if save_manager then
