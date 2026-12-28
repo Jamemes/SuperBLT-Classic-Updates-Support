@@ -99,6 +99,7 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 	self._slot_rows = {}
 	self._hovered_action = nil
 	self._dragging_slot = nil
+	self._slot_drag_pending = nil
 	self._drag_hover_slot = nil
 	self._drag_ghost = nil
 	self._drag_ghost_snapshot = nil
@@ -126,6 +127,7 @@ function SaveManagerGui:close()
 		self:_clear_inline_name_edit()
 	end
 	self._dragging_slot = nil
+	self._slot_drag_pending = nil
 	self._drag_hover_slot = nil
 	self._drag_ghost_snapshot = nil
 	self:_remove_drag_ghost()
@@ -306,7 +308,7 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 		data = slot
 	}
 
-	self:_add_button(
+	local delete_button = self:_add_button(
 		row,
 		"X",
 		delete_x,
@@ -317,6 +319,14 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 		slot,
 		Color("56343A")
 	)
+	delete_button:set_visible(false)
+	local delete_action = self._actions[#self._actions]
+	if delete_action then
+		delete_action.hover_only = true
+		delete_action.hover_visible = false
+	end
+	self._slot_rows[slot].delete_button = delete_button
+	self._slot_rows[slot].delete_action = delete_action
 	return row
 end
 
@@ -415,6 +425,7 @@ function SaveManagerGui:refresh()
 	self._actions = {}
 	self._slot_rows = {}
 	self._hovered_action = nil
+	self._slot_drag_pending = nil
 	self._drag_ghost = nil
 
 	local save_manager = manager()
@@ -565,15 +576,8 @@ function SaveManagerGui:refresh()
 			if not has_custom_name then
 				slot_name = loc("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(slot)})
 			end
-			local slot_title = has_custom_name and loc("sblt_cus_save_manager_slot_display", {
-				SLOT = tostring(slot),
-				NAME = slot_name
-			}) or slot_name
-			local title = slot_title .. markers
-			local edit_prefix = has_custom_name and loc("sblt_cus_save_manager_slot_display", {
-				SLOT = tostring(slot),
-				NAME = ""
-			}) or ""
+			local title = slot_name .. markers
+			local edit_prefix = ""
 			local subtitle = data.game_version and tostring(data.game_version) or ""
 			if data.save_time then
 				subtitle = subtitle ~= "" and (subtitle .. "  |  " .. tostring(data.save_time)) or tostring(data.save_time)
@@ -788,7 +792,8 @@ end
 function SaveManagerGui:_find_action(x, y)
 	for index = #self._actions, 1, -1 do
 		local action = self._actions[index]
-		if action.panel and alive(action.panel) and action.panel:inside(x, y) then
+		local hover_allowed = not action.hover_only or action.hover_visible == true
+		if hover_allowed and action.panel and alive(action.panel) and action.panel:inside(x, y) then
 			return action
 		end
 	end
@@ -1242,12 +1247,47 @@ function SaveManagerGui:_find_slot_row(x, y)
 	return nil
 end
 
+function SaveManagerGui:_update_slot_delete_hover(x, y, enabled)
+	local hovered_slot = enabled and self:_find_slot_row(x, y) or nil
+	for slot, row_data in pairs(self._slot_rows or {}) do
+		local visible = hovered_slot ~= nil and slot == hovered_slot
+		if row_data.delete_button and alive(row_data.delete_button) then
+			row_data.delete_button:set_visible(visible)
+		end
+		if row_data.delete_action then
+			row_data.delete_action.hover_visible = visible
+		end
+	end
+end
+
 function SaveManagerGui:mouse_moved(button, x, y)
 	if self._slot_name_edit then
+		self:_update_slot_delete_hover(nil, nil, false)
 		return true, "arrow"
 	end
 
+	if self._slot_drag_pending and self._dragging_slot == nil then
+		local pending = self._slot_drag_pending
+		local dx = x - pending.start_x
+		local dy = y - pending.start_y
+		local threshold = 6
+		if dx * dx + dy * dy >= threshold * threshold then
+			self._slot_drag_pending = nil
+			self._dragging_slot = pending.slot
+			self._drag_hover_slot = pending.slot
+			local row_data = self._slot_rows and self._slot_rows[pending.slot]
+			if row_data then
+				row_data.background:set_color(UI.accent)
+				self._drag_ghost_snapshot = {
+					title = row_data.display_title,
+					subtitle = row_data.subtitle
+				}
+			end
+		end
+	end
+
 	if self._dragging_slot ~= nil then
+		self:_update_slot_delete_hover(nil, nil, false)
 		self:_update_drag_ghost(x, y)
 		local target_slot = self:_find_slot_row(x, y)
 		self._drag_hover_slot = target_slot
@@ -1268,7 +1308,12 @@ function SaveManagerGui:mouse_moved(button, x, y)
 
 	local used, pointer = SaveManagerGui.super.mouse_moved(self, button, x, y)
 	if used then return used, pointer end
-	if managers.menu_scene and managers.menu_scene:input_focus() then return false end
+	if managers.menu_scene and managers.menu_scene:input_focus() then
+		self:_update_slot_delete_hover(nil, nil, false)
+		return false
+	end
+
+	self:_update_slot_delete_hover(x, y, true)
 
 	local hovered
 	for index = #self._actions, 1, -1 do
@@ -1316,17 +1361,14 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 			local save_manager = manager()
 			if save_manager then
 				save_manager._save_manager_target_slot = action.data
-				self._dragging_slot = action.data
+				self._slot_drag_pending = {
+					slot = action.data,
+					start_x = x,
+					start_y = y
+				}
+				self._dragging_slot = nil
 				self._drag_hover_slot = action.data
-				local row_data = self._slot_rows and self._slot_rows[action.data]
-				if row_data then
-					row_data.background:set_color(UI.accent)
-					self._drag_ghost_snapshot = {
-						title = row_data.display_title,
-						subtitle = row_data.subtitle
-					}
-					self:_update_drag_ghost(x, y)
-				end
+				self._drag_ghost_snapshot = nil
 			end
 			return true
 		end
@@ -1358,7 +1400,23 @@ function SaveManagerGui:mouse_released(o, button, x, y)
 	if button == RIGHT_MOUSE then
 		return true
 	end
-	if button ~= LEFT_MOUSE or self._dragging_slot == nil then
+	if button ~= LEFT_MOUSE then
+		return SaveManagerGui.super.mouse_released(self, o, button, x, y)
+	end
+
+	if self._slot_drag_pending and self._dragging_slot == nil then
+		local pending = self._slot_drag_pending
+		self._slot_drag_pending = nil
+		SaveManagerGui.super.mouse_released(self, o, button, x, y)
+		local save_manager = manager()
+		if save_manager then
+			save_manager._save_manager_target_slot = pending.slot
+			self:refresh()
+		end
+		return true
+	end
+
+	if self._dragging_slot == nil then
 		return SaveManagerGui.super.mouse_released(self, o, button, x, y)
 	end
 
