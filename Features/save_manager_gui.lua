@@ -1336,6 +1336,12 @@ function SaveManagerGui:_slot_name_key_press(o, key)
 		self:_finish_inline_name_edit(true)
 		return
 	elseif key == Idstring("esc") then
+		local save_manager = manager()
+		if save_manager then
+			-- The same Escape press may bubble from this panel into MenuInput:back.
+			-- Consume that trailing back event so it cannot close the save manager.
+			save_manager._save_manager_ignore_back_until = os.clock() + 0.25
+		end
 		self:_finish_inline_name_edit(false)
 		return
 	end
