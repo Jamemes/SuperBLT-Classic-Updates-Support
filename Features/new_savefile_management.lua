@@ -1127,11 +1127,9 @@ end
 end
 
 function SavefileManager:update(t, dt)
-	while self._task_queue[1] do
-		if not self._task_handler then
-			self._task_handler = self._task_queue[1]
-			table.remove(self._task_queue, 1)
-		end
+	if not self._task_handler and self._task_queue[1] then
+		self._task_handler = self._task_queue[1]
+		table.remove(self._task_queue, 1)
 	end
 
 	while self._task_handler do
