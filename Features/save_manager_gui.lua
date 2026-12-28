@@ -339,9 +339,9 @@ end
 
 function SaveManagerGui:_add_slot_legend_item(parent, key_labels, description, x, y, w, color)
 	local h = 12
-	local font_size = math.max(8, math.min(10, math.floor(tweak_data.menu.pd2_small_font_size * 0.5)))
+	local font_size = math.max(8, math.min(9, math.floor(tweak_data.menu.pd2_small_font_size * 0.45)))
 	local labels = type(key_labels) == "table" and key_labels or {key_labels}
-	local control_width = math.floor(w * 0.43)
+	local control_width = math.floor(w * 0.38)
 	local cursor_x = x
 	local control_right = x + control_width
 	local gap = 3
@@ -349,7 +349,7 @@ function SaveManagerGui:_add_slot_legend_item(parent, key_labels, description, x
 	for index, key_label in ipairs(labels) do
 		local key_text = tostring(key_label or "")
 		local key_length = utf8.len(key_text) or #key_text
-		local key_width = math.max(25, math.ceil(key_length * font_size * 0.57 + 10))
+		local key_width = math.max(24, math.ceil(key_length * font_size * 0.52 + 8))
 		key_width = math.min(key_width, math.max(22, control_right - cursor_x))
 
 		local badge = parent:panel({
@@ -726,7 +726,7 @@ function SaveManagerGui:refresh()
 	local legend_gap = 10
 	local legend_start_x = math.floor(left_w * 0.38)
 	local legend_area_width = left_w - legend_start_x - 20 - legend_gap
-	local first_legend_width = math.floor(legend_area_width * 0.66)
+	local first_legend_width = math.floor(legend_area_width * 0.73)
 	local second_legend_width = legend_area_width - first_legend_width
 	local legend_x = {legend_start_x, legend_start_x + first_legend_width + legend_gap}
 	local selection_legend = {
