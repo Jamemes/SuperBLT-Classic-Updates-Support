@@ -572,6 +572,7 @@ function SaveManagerGui:refresh()
 		if #occupied_slots == 0 then
 			add_slot_y = slot_area_y + 76
 		end
+		add_slot_y = math.min(add_slot_y, slot_button_y - add_slot_row_height - 8)
 		self:_add_add_slot_row(slots_panel, 8, add_slot_y, left_w - 16, add_slot_row_height)
 	end
 
@@ -908,6 +909,10 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 end
 
 function SaveManagerGui:mouse_clicked(o, button, x, y)
+	if button == RIGHT_MOUSE then
+		return true
+	end
+
 	local save_manager = manager()
 	local exit_button = self._startup_exit_button
 	if exit_button and alive(exit_button) and exit_button:inside(x, y)
@@ -921,6 +926,9 @@ function SaveManagerGui:mouse_clicked(o, button, x, y)
 end
 
 function SaveManagerGui:mouse_released(button, x, y)
+	if button == RIGHT_MOUSE then
+		return true
+	end
 	if button ~= LEFT_MOUSE or self._dragging_slot == nil then
 		return SaveManagerGui.super.mouse_released(self, button, x, y)
 	end
