@@ -187,7 +187,7 @@ function SaveManagerGui:_sync_startup_exit_button()
 	})
 end
 
-function SaveManagerGui:_add_button(parent, label, x, y, w, h, action, data, color, disabled)
+function SaveManagerGui:_add_button(parent, label, x, y, w, h, action, data, color, disabled, fit_mode)
 	local button = parent:panel({
 		x = x, y = y, w = w, h = h,
 		layer = 20
@@ -198,7 +198,20 @@ function SaveManagerGui:_add_button(parent, label, x, y, w, h, action, data, col
 		alpha = 1,
 		layer = -1
 	})
-	self:_add_text(button, "label", label, 6, 0, w - 12, h, tweak_data.menu.pd2_small_font_size, disabled and UI.muted or UI.text, "center")
+	local label_text = self:_add_text(button, "label", label, 6, 0, w - 12, h, tweak_data.menu.pd2_small_font_size, disabled and UI.muted or UI.text, "center")
+	if fit_mode then
+		-- Measure the rendered label with the same fine-text helper used by the UI.
+		ExtendedPanel.make_fine_text(label_text)
+		local label_width = label_text:w()
+		local label_height = label_text:h()
+		local fitted_width = math.ceil(label_width) + 12
+		label_text:set_y(math.floor((h - label_height) / 2))
+		button:set_size(fitted_width, h)
+		background:set_size(fitted_width, h)
+		if fit_mode == "right" then
+			button:set_x(parent:w() - fitted_width - 12)
+		end
+	end
 	if action and not disabled then
 		self._actions[#self._actions + 1] = {
 			panel = button,
@@ -555,13 +568,14 @@ function SaveManagerGui:refresh()
 	-- Header
 	local header = self._root:panel({ name = "header", x = 0, y = 0, w = width, h = header_h, layer = 205 })
 	header:rect({ color = UI.background, alpha = 0.97, layer = -1 })
-	self:_add_text(header, "manager_title", loc("sblt_cus_save_manager_title"), 12, 4, width - 250, 28, tweak_data.menu.pd2_medium_font_size, UI.text)
+	local refresh_button = self:_add_button(header, utf8.to_upper(loc("sblt_cus_save_manager_refresh")), width - 224, 12, 212, 34, "refresh", nil, Color("245247"), false, "right")
+	local header_text_width = math.max(0, width - refresh_button:w() - 38)
+	self:_add_text(header, "manager_title", loc("sblt_cus_save_manager_title"), 12, 4, header_text_width, 28, tweak_data.menu.pd2_medium_font_size, UI.text)
 	local active_summary = loc("sblt_cus_save_manager_slot_summary", {
 		ACTIVE = active_slot_label,
 		TARGET = target_slot_label
 })
-	self:_add_text(header, "active_summary", active_summary, 12, 29, width - 250, 22, tweak_data.menu.pd2_small_font_size, UI.muted)
-	self:_add_button(header, utf8.to_upper(loc("sblt_cus_save_manager_refresh")), width - 224, 12, 212, 34, "refresh", nil, Color("245247"))
+	self:_add_text(header, "active_summary", active_summary, 12, 29, header_text_width, 22, tweak_data.menu.pd2_small_font_size, UI.muted)
 
 	-- Startup game-version notice replaces the old blocking system dialog.
 	local startup_notice = save_manager._save_manager_startup_notice
