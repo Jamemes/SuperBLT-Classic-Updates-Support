@@ -732,10 +732,10 @@ function SaveManagerGui:refresh()
 	local selection_legend = {
 		{{"LMB"}, loc("sblt_cus_save_manager_legend_select")},
 		{{"LMB", "DRAG"}, loc("sblt_cus_save_manager_legend_swap")},
-		{{"WHEEL"}, loc("sblt_cus_save_manager_legend_pages")},
-		{{"RMB"}, loc("sblt_cus_save_manager_legend_rename")}
+		{{"WHEEL"}, loc("sblt_cus_save_manager_legend_pages")}
 	}
 	local editing_legend = {
+		{{"RMB"}, loc("sblt_cus_save_manager_legend_rename")},
 		{{"ENTER"}, loc("sblt_cus_save_manager_legend_save")},
 		{{"ESC"}, loc("sblt_cus_save_manager_legend_cancel")}
 	}
