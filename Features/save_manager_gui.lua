@@ -871,7 +871,6 @@ function SaveManagerGui:mouse_moved(button, x, y)
 end
 
 function SaveManagerGui:mouse_pressed(button, x, y)
-	SaveManagerGui.super.mouse_pressed(self, button, x, y)
 	if managers.menu_scene and managers.menu_scene:input_focus() then return false end
 
 	local action = self:_find_action(x, y)
@@ -886,6 +885,7 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 		return false
 	end
 
+	SaveManagerGui.super.mouse_pressed(self, button, x, y)
 	if button ~= LEFT_MOUSE then return end
 	if action then
 		if action.action == "slot_title" or action.action == "select_slot" then
@@ -931,6 +931,7 @@ function SaveManagerGui:mouse_released(button, x, y)
 	local target_slot = self:_find_slot_row(x, y)
 	self._dragging_slot = nil
 	self._drag_hover_slot = nil
+	SaveManagerGui.super.mouse_released(self, button, x, y)
 
 	local save_manager = manager()
 	if save_manager then
@@ -942,7 +943,6 @@ function SaveManagerGui:mouse_released(button, x, y)
 		end
 	end
 
-	SaveManagerGui.super.mouse_released(self, button, x, y)
 	return true
 end
 
