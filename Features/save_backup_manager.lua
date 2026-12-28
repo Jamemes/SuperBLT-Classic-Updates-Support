@@ -366,6 +366,20 @@ local function get_save_status(save_data)
 	return ok and status or nil
 end
 
+local function has_progress_slot_data(data)
+	if type(data) ~= "table" then
+		return false
+	end
+
+	for key, value in pairs(data) do
+		if key ~= "current_slot" and key ~= "_sblt_cus_slot_names" and type(value) == "table" then
+			return true
+		end
+	end
+
+	return false
+end
+
 local function source_save_path(profile_directory, manager)
 	return profile_directory .. "/save" .. tostring(manager.PROGRESS_SLOT or 2013) .. ".sav"
 end
@@ -513,38 +527,80 @@ function SavefileManager:_schedule_local_periodic_backups()
 end
 
 local function apply_restored_data(manager, data, entry, on_success, on_failure)
-	if type(data) ~= "table" then
-		log_backup("selected backup does not contain a save table", true)
+	if not has_progress_slot_data(data) then
+		log_backup("selected backup does not contain a valid progress-slot set", true)
 		manager._local_restore_busy = nil
+		manager._local_restore_profile_directory = nil
 		if type(on_failure) == "function" then on_failure("INVALID_BACKUP_DATA") end
 		return
 	end
 
-	local ok, error_text = pcall(function()
+	-- perform_load marks this flag only after the selected profile and its
+	-- managers have been loaded. Clear the previous value so an exception from
+	-- an old load cannot be mistaken for a completed restore.
+	Global.savefile_manager = type(Global.savefile_manager) == "table" and Global.savefile_manager or {}
+	local savefile_state = Global.savefile_manager
+	savefile_state.progress_loaded = false
+
+	local load_ok, load_error = pcall(function()
 		manager:perform_load(data, nil)
 	end)
+	local load_completed = Global.save_slots == data
+		and Global.savefile_manager == savefile_state
+		and savefile_state.progress_loaded == true
+
 	manager._local_restore_profile_directory = nil
 	manager._local_restore_busy = nil
-	if not ok then
-		log_backup("could not apply local backup " .. tostring(entry.key) .. ": " .. tostring(error_text), true)
-		if type(on_failure) == "function" then on_failure(error_text) end
+
+	if not load_completed then
+		local reason = load_ok and "LOAD_NOT_COMPLETED" or load_error
+		log_backup("could not apply local backup " .. tostring(entry.key) .. ": " .. tostring(reason), true)
+		if type(on_failure) == "function" then on_failure(reason) end
 		return
 	end
 
+	-- Some builds throw from a post-load UI hook after all managers and the
+	-- progress-loaded flag have already been updated. Keep the restored data
+	-- and continue with the primary save instead of reporting a false load
+	-- failure in that case.
+	if not load_ok then
+		log_backup("backup data was loaded, but a post-load callback raised an error: " .. tostring(load_error), true)
+	end
+
+	manager._save_manager_metadata_dirty = true
 	manager._suppress_local_backup_once = true
-	local save_ok, save_error = pcall(manager._save, manager)
-	if not save_ok then
-		manager._suppress_local_backup_once = nil
-		log_backup("could not save restored local backup: " .. tostring(save_error), true)
-		if type(on_failure) == "function" then on_failure(save_error) end
-		return
-	end
-	log_backup(string.format("restore requested from local %s backup %s", entry.kind, entry.key))
+	local completion_called = false
+	local save_started, save_error = pcall(function()
+		manager:_save(nil, nil, nil, function(success, status)
+			if completion_called then
+				return
+			end
+			completion_called = true
 
-	if type(on_success) == "function" then
-		local callback_ok, callback_error = pcall(on_success)
-		if not callback_ok then
-			log_backup("post-restore callback failed: " .. tostring(callback_error), true)
+			if not success then
+				manager._suppress_local_backup_once = nil
+				log_backup("backup was loaded, but could not be written to the primary save system: " .. tostring(status or "unknown error"), true)
+				if type(on_failure) == "function" then
+					on_failure("PRIMARY_SAVE_FAILED: " .. tostring(status or "unknown error"))
+				end
+				return
+			end
+
+			log_backup(string.format("restored local %s backup %s and saved it to the primary save system", entry.kind, entry.key))
+			if type(on_success) == "function" then
+				local callback_ok, callback_error = pcall(on_success)
+				if not callback_ok then
+					log_backup("post-restore callback failed: " .. tostring(callback_error), true)
+				end
+			end
+		end)
+	end)
+
+	if not save_started and not completion_called then
+		manager._suppress_local_backup_once = nil
+		log_backup("backup was loaded, but the primary save could not be started: " .. tostring(save_error), true)
+		if type(on_failure) == "function" then
+			on_failure("PRIMARY_SAVE_START_FAILED: " .. tostring(save_error))
 		end
 	end
 end
@@ -584,13 +640,21 @@ function SavefileManager:restore_local_periodic_backup(entry, on_success, on_fai
 	self._local_restore_profile_directory = profile_directory
 
 	local function on_loaded(data, status)
-		if status == "OK" then
+		if has_progress_slot_data(data) then
+			if status ~= "OK" then
+				-- A few legacy handlers can return a decoded information table
+				-- together with a non-OK/unknown status. The slot table itself is
+				-- the authoritative payload check; do not discard valid progress.
+				log_backup("native backup loader returned status " .. tostring(status or "unknown")
+					.. " together with a valid progress-slot table; continuing with the decoded data")
+			end
 			apply_restored_data(self, data, entry, on_success, on_failure)
 		else
 			self._local_restore_profile_directory = nil
 			self._local_restore_busy = nil
-			log_backup("could not load staged local backup: " .. tostring(status or "no result"), true)
-			if type(on_failure) == "function" then on_failure(status or "NO_RESULT") end
+			local reason = status == "OK" and "INVALID_BACKUP_DATA" or status or "NO_RESULT"
+			log_backup("could not decode a valid progress-slot table from the staged local backup: " .. tostring(reason), true)
+			if type(on_failure) == "function" then on_failure(reason) end
 		end
 	end
 
@@ -628,6 +692,7 @@ function SavefileManager:restore_local_periodic_backup(entry, on_success, on_fai
 			self._local_restore_profile_directory = nil
 			self._local_restore_busy = nil
 			log_backup("could not start local backup load: " .. tostring(start_error), true)
+			if type(on_failure) == "function" then on_failure(start_error) end
 		end
 	else
 		self._local_restore_profile_directory = nil
