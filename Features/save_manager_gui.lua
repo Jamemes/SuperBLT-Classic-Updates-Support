@@ -336,6 +336,44 @@ function SaveManagerGui:_add_slot_status_badge(parent, label, right_edge, y, h, 
 	return x - 3
 end
 
+
+function SaveManagerGui:_add_slot_legend_item(parent, key_label, description, x, y, w, color)
+	local h = 16
+	local font_size = math.max(9, tweak_data.menu.pd2_small_font_size - 6)
+	local key_length = utf8.len(tostring(key_label or "")) or #tostring(key_label or "")
+	local key_width = math.min(math.max(30, math.ceil(key_length * font_size * 0.57 + 10)), math.floor(w * 0.43))
+	local badge = parent:panel({
+		x = x,
+		y = y,
+		w = key_width,
+		h = h,
+		layer = 12
+	})
+	badge:rect({
+		color = Color("263744"),
+		alpha = 1,
+		layer = -1
+	})
+	badge:rect({
+		color = color or UI.accent,
+		w = 2,
+		layer = 1
+	})
+	self:_add_text(badge, "key", key_label, 3, 0, key_width - 6, h, font_size, color or UI.accent, "center")
+	self:_add_text(
+		parent,
+		"legend_" .. tostring(key_label):lower(),
+		description,
+		x + key_width + 5,
+		y,
+		math.max(0, w - key_width - 5),
+		h,
+		font_size,
+		UI.muted
+	)
+end
+
+
 function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, save_time, x, y, w, h, accent, edit_value, edit_prefix, is_active, is_target)
 	local row = parent:panel({
 		x = x, y = y, w = w, h = h,
@@ -372,8 +410,8 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, save_time, 
 		active_badge_left = text_right_edge + 3
 	end
 
-	-- Keep the save timestamp on the same horizontal line as ACTIVE and
-	-- center it within the slot row. The green matches the ACTIVE badge.
+	-- Keep the save timestamp centered on the same horizontal line as ACTIVE,
+	-- using the neutral gray used by the rest of the slot metadata.
 	local date_time_x
 	local date_time_width = 0
 	if type(save_time) == "string" and save_time ~= "" then
@@ -392,7 +430,7 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, save_time, 
 				date_time_width,
 				badge_height,
 				math.max(9, tweak_data.menu.pd2_small_font_size - 5),
-				UI.green,
+				UI.muted,
 				"center"
 			)
 		else
@@ -655,19 +693,44 @@ function SaveManagerGui:refresh()
 		content_y,
 		left_w,
 		content_h,
-		loc("sblt_cus_save_manager_slots_help")
+		nil
 	)
-	self:_add_text(
-		slots_panel,
-		"slot_controls_legend",
-		loc("sblt_cus_save_manager_slots_controls"),
-		10,
-		44,
-		left_w - 108,
-		18,
-		math.max(10, tweak_data.menu.pd2_small_font_size - 5),
-		UI.muted
-	)
+
+	-- A two-line key legend: mouse actions first, rename/navigation keys second.
+	-- Each key is shown as a compact keycap with its action alongside.
+	local legend_column_width = math.floor((left_w - 24) / 3)
+	local legend_x = {10, 10 + legend_column_width, 10 + legend_column_width * 2}
+	local legend_colors = {UI.blue, UI.accent, UI.warning}
+	local mouse_legend = {
+		{"LMB", loc("sblt_cus_save_manager_legend_select")},
+		{"DRAG", loc("sblt_cus_save_manager_legend_swap")},
+		{"RMB", loc("sblt_cus_save_manager_legend_rename")}
+	}
+	local keyboard_legend = {
+		{"ENTER", loc("sblt_cus_save_manager_legend_save")},
+		{"ESC", loc("sblt_cus_save_manager_legend_cancel")},
+		{"WHEEL", loc("sblt_cus_save_manager_legend_pages")}
+	}
+	for index = 1, 3 do
+		self:_add_slot_legend_item(
+			slots_panel,
+			mouse_legend[index][1],
+			mouse_legend[index][2],
+			legend_x[index],
+			26,
+			legend_column_width - 5,
+			legend_colors[index]
+		)
+		self:_add_slot_legend_item(
+			slots_panel,
+			keyboard_legend[index][1],
+			keyboard_legend[index][2],
+			legend_x[index],
+			45,
+			legend_column_width - 5,
+			legend_colors[index]
+		)
+	end
 
 	local slot_button_y = content_h - 68
 	local start_fresh_button_y = content_h - 35
@@ -687,9 +750,9 @@ function SaveManagerGui:refresh()
 	self._slot_rows_per_page = slot_rows_per_page
 
 	if slot_pages > 1 then
-		self:_add_button(slots_panel, "<", left_w - 94, 42, 24, 22, "page_slots", -1, Color("263744"))
-		self:_add_text(slots_panel, "slot_page", string.format("%d/%d", self._slot_page, slot_pages), left_w - 68, 42, 38, 22, math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted, "center")
-		self:_add_button(slots_panel, ">", left_w - 29, 42, 21, 22, "page_slots", 1, Color("263744"))
+		self:_add_button(slots_panel, "<", left_w - 94, 4, 24, 22, "page_slots", -1, Color("263744"))
+		self:_add_text(slots_panel, "slot_page", string.format("%d/%d", self._slot_page, slot_pages), left_w - 68, 4, 38, 22, math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted, "center")
+		self:_add_button(slots_panel, ">", left_w - 29, 4, 21, 22, "page_slots", 1, Color("263744"))
 	end
 
 	if #occupied_slots == 0 then
