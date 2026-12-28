@@ -337,39 +337,60 @@ function SaveManagerGui:_add_slot_status_badge(parent, label, right_edge, y, h, 
 end
 
 
-function SaveManagerGui:_add_slot_legend_item(parent, key_label, description, x, y, w, color, description_color)
-	local h = 16
-	local font_size = math.max(9, tweak_data.menu.pd2_small_font_size - 6)
-	local key_length = utf8.len(tostring(key_label or "")) or #tostring(key_label or "")
-	local key_width = math.min(math.max(30, math.ceil(key_length * font_size * 0.57 + 10)), math.floor(w * 0.43))
-	local badge = parent:panel({
-		x = x,
-		y = y,
-		w = key_width,
-		h = h,
-		layer = 12
-	})
-	badge:rect({
-		color = Color("263744"),
-		alpha = 1,
-		layer = -1
-	})
-	badge:rect({
-		color = color or UI.accent,
-		w = 2,
-		layer = 1
-	})
-	self:_add_text(badge, "key", key_label, 3, 0, key_width - 6, h, font_size, color or UI.accent, "center")
+function SaveManagerGui:_add_slot_legend_item(parent, key_labels, description, x, y, w, color)
+	local h = 12
+	local font_size = math.max(8, math.min(10, math.floor(tweak_data.menu.pd2_small_font_size * 0.5)))
+	local labels = type(key_labels) == "table" and key_labels or {key_labels}
+	local control_width = math.floor(w * 0.43)
+	local cursor_x = x
+	local control_right = x + control_width
+	local gap = 3
+
+	for index, key_label in ipairs(labels) do
+		local key_text = tostring(key_label or "")
+		local key_length = utf8.len(key_text) or #key_text
+		local key_width = math.max(25, math.ceil(key_length * font_size * 0.57 + 10))
+		key_width = math.min(key_width, math.max(22, control_right - cursor_x))
+
+		local badge = parent:panel({
+			x = cursor_x,
+			y = y,
+			w = key_width,
+			h = h,
+			layer = 12
+		})
+		badge:rect({
+			color = Color("263744"),
+			alpha = 1,
+			layer = -1
+		})
+		badge:rect({
+			color = color or UI.accent,
+			w = 2,
+			layer = 1
+		})
+		self:_add_text(badge, "key", key_text, 3, 0, key_width - 6, h, font_size, color or UI.accent, "center")
+		cursor_x = cursor_x + key_width
+
+		if index < #labels then
+			local plus_width = 8
+			self:_add_text(parent, "legend_plus_" .. tostring(y), "+", cursor_x, y, plus_width, h, font_size, UI.muted, "center")
+			cursor_x = cursor_x + plus_width
+		end
+		cursor_x = cursor_x + gap
+	end
+
 	self:_add_text(
 		parent,
-		"legend_" .. tostring(key_label):lower(),
+		"legend_" .. table.concat(labels, "_"):lower(),
 		description,
-		x + key_width + 5,
+		x + control_width + 5,
 		y,
-		math.max(0, w - key_width - 5),
+		math.max(0, w - control_width - 5),
 		h,
 		font_size,
-		description_color or UI.muted
+		UI.muted,
+		"right"
 	)
 end
 
@@ -696,50 +717,69 @@ function SaveManagerGui:refresh()
 		nil
 	)
 
-	-- Two compact vertical groups, both aligned to the right of the panel.
-	-- The left group is blue for slot selection/reordering/page navigation.
+	local slot_area_y = 76
+	-- Two right-aligned control columns share the same top and bottom offsets:
+	-- 10 px from the panel edge and 10 px above the first slot.
+	local legend_top = 10
+	local legend_bottom = slot_area_y - 10
+	local legend_item_height = 12
 	local legend_gap = 10
-	local legend_start_x = math.floor(left_w * 0.43)
-	local legend_column_width = math.floor((left_w - legend_start_x - 20 - legend_gap) / 2)
-	local legend_x = {legend_start_x, legend_start_x + legend_column_width + legend_gap}
-	local legend_y = {24, 40, 56}
+	local legend_start_x = math.floor(left_w * 0.38)
+	local legend_area_width = left_w - legend_start_x - 20 - legend_gap
+	local first_legend_width = math.floor(legend_area_width * 0.66)
+	local second_legend_width = legend_area_width - first_legend_width
+	local legend_x = {legend_start_x, legend_start_x + first_legend_width + legend_gap}
 	local selection_legend = {
-		{"LMB", loc("sblt_cus_save_manager_legend_select")},
-		{"LMB+DRAG", loc("sblt_cus_save_manager_legend_swap")},
-		{"WHEEL", loc("sblt_cus_save_manager_legend_pages")}
+		{{"LMB"}, loc("sblt_cus_save_manager_legend_select")},
+		{{"LMB", "DRAG"}, loc("sblt_cus_save_manager_legend_swap")},
+		{{"WHEEL"}, loc("sblt_cus_save_manager_legend_pages")},
+		{{"RMB"}, loc("sblt_cus_save_manager_legend_rename")}
 	}
 	local editing_legend = {
-		{"RMB", loc("sblt_cus_save_manager_legend_rename")},
-		{"ENTER", loc("sblt_cus_save_manager_legend_save")},
-		{"ESC", loc("sblt_cus_save_manager_legend_cancel")}
+		{{"ENTER"}, loc("sblt_cus_save_manager_legend_save")},
+		{{"ESC"}, loc("sblt_cus_save_manager_legend_cancel")}
 	}
-	for index = 1, 3 do
+
+	local function legend_row_y(index, count)
+		if count <= 1 then
+			return legend_top
+		end
+		return math.floor(legend_top + (legend_bottom - legend_top - legend_item_height) * (index - 1) / (count - 1) + 0.5)
+	end
+
+	-- Keep the heading clear of the page selector in the upper-left corner.
+	local section_title = slots_panel:child("section_title")
+	if alive(section_title) then
+		section_title:set_x(98)
+		section_title:set_w(math.max(80, legend_start_x - 108))
+	end
+
+	for index = 1, #selection_legend do
 		self:_add_slot_legend_item(
 			slots_panel,
 			selection_legend[index][1],
 			selection_legend[index][2],
 			legend_x[1],
-			legend_y[index],
-			legend_column_width,
-			UI.blue,
+			legend_row_y(index, #selection_legend),
+			first_legend_width,
 			UI.blue
 		)
+	end
+	for index = 1, #editing_legend do
 		self:_add_slot_legend_item(
 			slots_panel,
 			editing_legend[index][1],
 			editing_legend[index][2],
 			legend_x[2],
-			legend_y[index],
-			legend_column_width,
-			UI.accent,
-			UI.muted
+			legend_row_y(index, #editing_legend),
+			second_legend_width,
+			UI.accent
 		)
 	end
 
 	local slot_button_y = content_h - 68
 	local start_fresh_button_y = content_h - 35
 	local add_slot_row_height = 28
-	local slot_area_y = 76
 	-- Always show ten progress slots per page. Row height adapts to the
 	-- available panel height, while reserving room for Add Slot on the last page.
 	local slot_area_bottom = slot_button_y - 8
@@ -754,9 +794,9 @@ function SaveManagerGui:refresh()
 	self._slot_rows_per_page = slot_rows_per_page
 
 	if slot_pages > 1 then
-		self:_add_button(slots_panel, "<", left_w - 94, 4, 24, 22, "page_slots", -1, Color("263744"))
-		self:_add_text(slots_panel, "slot_page", string.format("%d/%d", self._slot_page, slot_pages), left_w - 68, 4, 38, 22, math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted, "center")
-		self:_add_button(slots_panel, ">", left_w - 29, 4, 21, 22, "page_slots", 1, Color("263744"))
+		self:_add_button(slots_panel, "<", 10, 4, 24, 22, "page_slots", -1, Color("263744"))
+		self:_add_text(slots_panel, "slot_page", string.format("%d/%d", self._slot_page, slot_pages), 36, 4, 38, 22, math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted, "center")
+		self:_add_button(slots_panel, ">", 76, 4, 21, 22, "page_slots", 1, Color("263744"))
 	end
 
 	if #occupied_slots == 0 then
