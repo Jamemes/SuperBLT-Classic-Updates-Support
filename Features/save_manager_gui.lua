@@ -1067,7 +1067,7 @@ function SaveManagerGui:_finish_inline_name_edit(save_changes)
 
 	local slot = edit.slot
 	local value = edit.text and alive(edit.text) and edit.text:text() or edit.original_value
-	local cleared = self:_clear_inline_name_edit()
+	self:_clear_inline_name_edit()
 	if save_changes then
 		local save_manager = manager()
 		if save_manager and type(save_manager._save_manager_set_slot_name) == "function" then
@@ -1145,7 +1145,16 @@ function SaveManagerGui:_slot_name_key_release(o, key)
 	self:_update_inline_name_caret()
 end
 
-function SaveManagerGui:_find_slot_row(function SaveManagerGui:mouse_moved(button, x, y)
+function SaveManagerGui:_find_slot_row(x, y)
+	for slot, row_data in pairs(self._slot_rows or {}) do
+		if row_data.panel and alive(row_data.panel) and row_data.panel:inside(x, y) then
+			return slot
+		end
+	end
+	return nil
+end
+
+function SaveManagerGui:mouse_moved(button, x, y)
 	if self._slot_name_edit then
 		return true, "arrow"
 	end
