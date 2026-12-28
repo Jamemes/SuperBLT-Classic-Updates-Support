@@ -54,6 +54,15 @@ local function refresh_manager_component()
 	return false
 end
 
+function SavefileManager:_save_manager_cancel_slot_name_edit()
+	local component = get_manager_component()
+	if component and component._slot_name_edit and type(component._finish_inline_name_edit) == "function" then
+		component:_finish_inline_name_edit(false)
+		return true
+	end
+	return false
+end
+
 function SavefileManager:_save_manager_refresh()
 	refresh_manager_component()
 end
@@ -567,49 +576,82 @@ function SavefileManager:_save_manager_add_slot()
 		Global.save_slots = slots
 	end
 
-	local new_slot_id = get_next_slot_index(slots)
-	managers.system_menu:show({
-		title = loc("sblt_cus_save_manager_add_slot_title"),
-		text = loc("sblt_cus_save_manager_add_slot_confirm", {SLOT = tostring(new_slot_id)}),
-		focus_button = 2,
-		button_list = {
-			{
-				text = loc("dialog_yes"),
-				callback_func = function()
-					local current_slots = Global and Global.save_slots
-					if type(current_slots) ~= "table" or current_slots[new_slot_id] ~= nil then
+	local function show_add_confirmation()
+		local current_slots = Global and Global.save_slots
+		if type(current_slots) ~= "table" then
+			return false
+		end
+
+		-- Recalculate after the warning dialog in case the slot collection changed.
+		local new_slot_id = get_next_slot_index(current_slots)
+		managers.system_menu:show({
+			title = loc("sblt_cus_save_manager_add_slot_title"),
+			text = loc("sblt_cus_save_manager_add_slot_confirm", {SLOT = tostring(new_slot_id)}),
+			focus_button = 2,
+			button_list = {
+				{
+					text = loc("dialog_yes"),
+					callback_func = function()
+						local latest_slots = Global and Global.save_slots
+					if type(latest_slots) ~= "table" or latest_slots[new_slot_id] ~= nil then
 						return
 					end
 
-					-- Keep a numeric empty placeholder; the player must load it before
-					-- any live progress data is created for this profile.
-					current_slots[new_slot_id] = {}
-					self._save_manager_target_slot = new_slot_id
-					self._save_manager_metadata_dirty = true
-					self:_save()
+						-- Keep a numeric empty placeholder; the player must load it before
+						-- any live progress data is created for this profile.
+						latest_slots[new_slot_id] = {}
+						self._save_manager_target_slot = new_slot_id
+						self._save_manager_metadata_dirty = true
+						self:_save()
 
-					local component = get_manager_component()
-					if component then
-						local visible_slots = type(component._get_progress_slots) == "function" and component:_get_progress_slots(current_slots) or {}
-						local rows_per_page = math.max(1, tonumber(component._slot_rows_per_page) or #visible_slots)
-						for index, slot_id in ipairs(visible_slots) do
-							if slot_id == new_slot_id then
-								component._slot_page = math.floor((index - 1) / rows_per_page) + 1
-								break
+						local component = get_manager_component()
+						if component then
+							local visible_slots = type(component._get_progress_slots) == "function" and component:_get_progress_slots(latest_slots) or {}
+							local rows_per_page = math.max(1, tonumber(component._slot_rows_per_page) or #visible_slots)
+							for index, slot_id in ipairs(visible_slots) do
+								if slot_id == new_slot_id then
+									component._slot_page = math.floor((index - 1) / rows_per_page) + 1
+									break
+								end
 							end
 						end
+						self:_save_manager_refresh()
 					end
-					self:_save_manager_refresh()
-				end
-			},
-			{
-				text = loc("dialog_no"),
-				cancel_button = true
+				},
+				{
+					text = loc("dialog_no"),
+					cancel_button = true
+				}
 			}
-		}
-	})
-	return true
+		})
+		return true
+	end
+
+	local existing_slot_count = #get_occupied_slot_indices(slots)
+	if existing_slot_count >= 10 then
+		managers.system_menu:show({
+			title = loc("sblt_cus_save_manager_many_slots_warning_title"),
+			text = loc("sblt_cus_save_manager_many_slots_warning", {
+				COUNT = tostring(existing_slot_count)
+			}),
+			focus_button = 2,
+			button_list = {
+				{
+					text = loc("sblt_cus_save_manager_many_slots_continue"),
+					callback_func = show_add_confirmation
+				},
+				{
+					text = loc("dialog_no"),
+					cancel_button = true
+				}
+			}
+		})
+		return true
+	end
+
+	return show_add_confirmation()
 end
+
 function SavefileManager:_save_manager_delete_slot(target_slot)
 	local slot = tonumber(target_slot)
 	local slots = Global and Global.save_slots
