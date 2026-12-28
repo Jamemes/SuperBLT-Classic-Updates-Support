@@ -852,9 +852,21 @@ function SavefileManager:perform_save(save_tbl)
 	end
 end
 
-function SavefileManager:_save(_, _, save_system)
+function SavefileManager:_save(_, _, save_system, on_complete)
+	local completion_called = false
+	local function complete_save(success, status)
+		if completion_called then
+			return
+		end
+		completion_called = true
+		if type(on_complete) == "function" then
+			on_complete(success == true, status or (success and "OK" or "UNKNOWN_ERROR"))
+		end
+	end
+
 	local save_slots = Global and Global.save_slots
 	if type(save_slots) ~= "table" then
+		complete_save(false, "NO_SAVE_SLOT_TABLE")
 		return
 	end
 
@@ -862,6 +874,7 @@ function SavefileManager:_save(_, _, save_system)
 	local metadata_only = slot == nil
 	if metadata_only and not self._save_manager_metadata_dirty then
 		-- Startup is waiting for the player to select a progress slot.
+		complete_save(false, "NO_ACTIVE_SLOT_OR_DIRTY_METADATA")
 		return
 	end
 
@@ -887,12 +900,14 @@ function SavefileManager:_save(_, _, save_system)
 			data = {Global.save_slots}
 		}, function(_, result_data)
 			local result = type(result_data) == "table" and result_data[self.PROGRESS_SLOT]
-			if result and result.status == "OK" and not metadata_only and not suppress_local_backup and type(self._schedule_local_periodic_backups) == "function" then
+			local status = result and result.status or "NO_RESULT"
+			if status == "OK" and not metadata_only and not suppress_local_backup and type(self._schedule_local_periodic_backups) == "function" then
 				local backup_ok, backup_error = pcall(self._schedule_local_periodic_backups, self)
 				if not backup_ok and BLT and BLT.Log then
 					BLT:Log(LogLevel.ERROR, "[SBLT CUS Save Backup] backup after save failed: " .. tostring(backup_error))
 				end
 			end
+			complete_save(status == "OK", status)
 		end)
 	elseif type(NewSave) == "userdata" then
 		local param_map = {
@@ -903,17 +918,24 @@ function SavefileManager:_save(_, _, save_system)
 		save_data:set_subtitle("")
 		save_data:set_details("")
 		save_data:set_information(Global.save_slots)
+		local task_error = type(on_complete) == "function" and function(reason)
+			complete_save(false, reason or "SAVE_FAILED")
+		end or nil
 		SavefileTaskHandler:new(NewSave:save(save_data, param_map), 3, function(result_data)
 			local status_ok, status = pcall(function()
 				return table.get_key(SaveData, result_data:status())
 			end)
+			local resolved_status = status_ok and status or "UNKNOWN_ERROR"
 			if status_ok and status == "OK" and not metadata_only and not suppress_local_backup and type(self._schedule_local_periodic_backups) == "function" then
 				local backup_ok, backup_error = pcall(self._schedule_local_periodic_backups, self)
 				if not backup_ok and BLT and BLT.Log then
 					BLT:Log(LogLevel.ERROR, "[SBLT CUS Save Backup] backup after save failed: " .. tostring(backup_error))
 				end
 			end
-		end, nil, "progress")
+			complete_save(status_ok and status == "OK", resolved_status)
+		end, task_error, "progress")
+	else
+		complete_save(false, "NO_SUPPORTED_SAVE_HANDLER")
 	end
 
 	self:refresh_current_slot_name(true)
