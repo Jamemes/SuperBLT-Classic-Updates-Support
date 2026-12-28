@@ -561,7 +561,7 @@ function SaveManagerGui:refresh()
 		TARGET = target_slot_label
 })
 	self:_add_text(header, "active_summary", active_summary, 12, 29, width - 250, 22, tweak_data.menu.pd2_small_font_size, UI.muted)
-	self:_add_button(header, loc("sblt_cus_save_manager_refresh"), width - 224, 12, 212, 34, "refresh", nil, Color("245247"))
+	self:_add_button(header, utf8.to_upper(loc("sblt_cus_save_manager_refresh")), width - 224, 12, 212, 34, "refresh", nil, Color("245247"))
 
 	-- Startup game-version notice replaces the old blocking system dialog.
 	local startup_notice = save_manager._save_manager_startup_notice
