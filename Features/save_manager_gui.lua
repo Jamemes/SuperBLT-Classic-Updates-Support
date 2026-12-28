@@ -337,7 +337,7 @@ function SaveManagerGui:_add_slot_status_badge(parent, label, right_edge, y, h, 
 end
 
 
-function SaveManagerGui:_add_slot_legend_item(parent, key_label, description, x, y, w, color)
+function SaveManagerGui:_add_slot_legend_item(parent, key_label, description, x, y, w, color, description_color)
 	local h = 16
 	local font_size = math.max(9, tweak_data.menu.pd2_small_font_size - 6)
 	local key_length = utf8.len(tostring(key_label or "")) or #tostring(key_label or "")
@@ -369,7 +369,7 @@ function SaveManagerGui:_add_slot_legend_item(parent, key_label, description, x,
 		math.max(0, w - key_width - 5),
 		h,
 		font_size,
-		UI.muted
+		description_color or UI.muted
 	)
 end
 
@@ -696,46 +696,50 @@ function SaveManagerGui:refresh()
 		nil
 	)
 
-	-- A two-line key legend: mouse actions first, rename/navigation keys second.
-	-- Each key is shown as a compact keycap with its action alongside.
-	local legend_column_width = math.floor((left_w - 24) / 3)
-	local legend_x = {10, 10 + legend_column_width, 10 + legend_column_width * 2}
-	local legend_colors = {UI.blue, UI.accent, UI.warning}
-	local mouse_legend = {
+	-- Two compact vertical groups, both aligned to the right of the panel.
+	-- The left group is blue for slot selection/reordering/page navigation.
+	local legend_gap = 10
+	local legend_start_x = math.floor(left_w * 0.43)
+	local legend_column_width = math.floor((left_w - legend_start_x - 20 - legend_gap) / 2)
+	local legend_x = {legend_start_x, legend_start_x + legend_column_width + legend_gap}
+	local legend_y = {24, 40, 56}
+	local selection_legend = {
 		{"LMB", loc("sblt_cus_save_manager_legend_select")},
-		{"DRAG", loc("sblt_cus_save_manager_legend_swap")},
-		{"RMB", loc("sblt_cus_save_manager_legend_rename")}
-	}
-	local keyboard_legend = {
-		{"ENTER", loc("sblt_cus_save_manager_legend_save")},
-		{"ESC", loc("sblt_cus_save_manager_legend_cancel")},
+		{"LMB+DRAG", loc("sblt_cus_save_manager_legend_swap")},
 		{"WHEEL", loc("sblt_cus_save_manager_legend_pages")}
+	}
+	local editing_legend = {
+		{"RMB", loc("sblt_cus_save_manager_legend_rename")},
+		{"ENTER", loc("sblt_cus_save_manager_legend_save")},
+		{"ESC", loc("sblt_cus_save_manager_legend_cancel")}
 	}
 	for index = 1, 3 do
 		self:_add_slot_legend_item(
 			slots_panel,
-			mouse_legend[index][1],
-			mouse_legend[index][2],
-			legend_x[index],
-			26,
-			legend_column_width - 5,
-			legend_colors[index]
+			selection_legend[index][1],
+			selection_legend[index][2],
+			legend_x[1],
+			legend_y[index],
+			legend_column_width,
+			UI.blue,
+			UI.blue
 		)
 		self:_add_slot_legend_item(
 			slots_panel,
-			keyboard_legend[index][1],
-			keyboard_legend[index][2],
-			legend_x[index],
-			45,
-			legend_column_width - 5,
-			legend_colors[index]
+			editing_legend[index][1],
+			editing_legend[index][2],
+			legend_x[2],
+			legend_y[index],
+			legend_column_width,
+			UI.accent,
+			UI.muted
 		)
 	end
 
 	local slot_button_y = content_h - 68
 	local start_fresh_button_y = content_h - 35
 	local add_slot_row_height = 28
-	local slot_area_y = 66
+	local slot_area_y = 76
 	-- Always show ten progress slots per page. Row height adapts to the
 	-- available panel height, while reserving room for Add Slot on the last page.
 	local slot_area_bottom = slot_button_y - 8
