@@ -328,7 +328,7 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 		x = x, y = y, w = w, h = h,
 		layer = 10
 	})
-	local target_color = Color("6E7A87")
+	local target_color = Color("596571")
 	local row_base_color = is_target and target_color or UI.panel_alt
 	local background = row:rect({
 		color = row_base_color,
