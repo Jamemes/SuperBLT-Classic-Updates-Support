@@ -245,7 +245,38 @@ function SaveManagerGui:_add_row(parent, title, subtitle, x, y, w, h, action, da
 	return row
 end
 
-function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h, accent, edit_value, edit_prefix)
+function SaveManagerGui:_add_slot_status_badge(parent, label, right_edge, y, h, color)
+	local display_text = "[" .. tostring(label or "") .. "]"
+	local font_size = math.max(10, tweak_data.menu.pd2_small_font_size - 4)
+	local character_count = utf8.len(display_text) or #display_text
+	local badge_width = math.max(42, math.ceil(character_count * font_size * 0.62 + 12))
+	local x = right_edge - badge_width
+	local badge = parent:panel({
+		x = x,
+		y = y,
+		w = badge_width,
+		h = h,
+		layer = 18
+	})
+	badge:rect({
+		color = color,
+		alpha = 1,
+		layer = -1
+	})
+	badge:rect({
+		x = 1,
+		y = 1,
+		w = badge_width - 2,
+		h = h - 2,
+		color = UI.panel,
+		alpha = 1,
+		layer = 0
+	})
+	self:_add_text(badge, "label", display_text, 4, 0, badge_width - 8, h, font_size, color, "center")
+	return x - 4
+end
+
+function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h, accent, edit_value, edit_prefix, is_active, is_target)
 	local row = parent:panel({
 		x = x, y = y, w = w, h = h,
 		layer = 10
@@ -263,7 +294,30 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 
 	local delete_width = 27
 	local delete_x = w - delete_width - 4
-	local text_width = math.max(50, delete_x - 18)
+	local badge_height = math.max(18, math.min(24, h - 8))
+	local badge_y = math.floor((h - badge_height) / 2)
+	local text_right_edge = delete_x - 8
+	if is_active then
+		text_right_edge = self:_add_slot_status_badge(
+			row,
+			loc("sblt_cus_save_manager_marker_active"),
+			delete_x - 6,
+			badge_y,
+			badge_height,
+			UI.green
+		)
+	end
+	if is_target then
+		text_right_edge = self:_add_slot_status_badge(
+			row,
+			loc("sblt_cus_save_manager_marker_target"),
+			text_right_edge,
+			badge_y,
+			badge_height,
+			UI.accent
+		)
+	end
+	local text_width = math.max(50, text_right_edge - 10)
 	local title_height = math.floor(h * 0.56)
 	local title_text = self:_add_text(row, "title", title, 10, 0, text_width, title_height, tweak_data.menu.pd2_small_font_size, UI.text)
 	local subtitle_text
@@ -564,9 +618,6 @@ function SaveManagerGui:refresh()
 			local data = slots[slot]
 			local is_active = active_slot ~= nil and slot == active_slot
 			local is_target = target_slot ~= nil and tostring(slot) == tostring(target_slot)
-			local markers = ""
-			if is_active then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_active") .. "]" end
-			if is_target then markers = markers .. "  [" .. loc("sblt_cus_save_manager_marker_target") .. "]" end
 			local slot_names = type(slots._sblt_cus_slot_names) == "table" and slots._sblt_cus_slot_names or {}
 			local slot_name = slot_names[slot]
 			if type(slot_name) ~= "string" or slot_name:gsub("%s", "") == "" then
@@ -576,7 +627,7 @@ function SaveManagerGui:refresh()
 			if not has_custom_name then
 				slot_name = loc("sblt_cus_save_manager_default_slot_name", {SLOT = tostring(slot)})
 			end
-			local title = slot_name .. markers
+			local title = slot_name
 			local edit_prefix = ""
 			local subtitle = data.game_version and tostring(data.game_version) or ""
 			if data.save_time then
@@ -596,7 +647,9 @@ function SaveManagerGui:refresh()
 				slot_row_height,
 				accent,
 				slot_name,
-				edit_prefix
+				edit_prefix,
+				is_active,
+				is_target
 			)
 		end
 	end
