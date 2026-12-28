@@ -751,21 +751,11 @@ function SaveManagerGui:refresh()
 		content_y,
 		left_w,
 		content_h,
-		nil
+		loc("sblt_cus_save_manager_slots_help")
 	)
 
-	local slot_area_y = 76
-	-- Two right-aligned control columns share the same top and bottom offsets:
-	-- 10 px from the panel edge and 10 px above the first slot.
-	local legend_top = 10
-	local legend_bottom = slot_area_y - 10
-	local legend_item_height = 12
-	local legend_gap = 10
-	local legend_start_x = math.floor(left_w * 0.38)
-	local legend_area_width = left_w - legend_start_x - 20 - legend_gap
-	local first_legend_width = math.floor(legend_area_width * 0.73)
-	local second_legend_width = legend_area_width - first_legend_width
-	local legend_x = {legend_start_x, legend_start_x + first_legend_width + legend_gap}
+	local slot_area_y = 72
+	local legend_font_size = math.max(9, math.min(10, math.floor(tweak_data.menu.pd2_small_font_size * 0.5)))
 	local selection_legend = {
 		{{"LMB"}, loc("sblt_cus_save_manager_legend_select")},
 		{{"LMB", "DRAG"}, loc("sblt_cus_save_manager_legend_swap")},
@@ -777,40 +767,72 @@ function SaveManagerGui:refresh()
 		{{"ESC"}, loc("sblt_cus_save_manager_legend_cancel")}
 	}
 
-	local function legend_row_y(index, count)
-		if count <= 1 then
-			return legend_top
+	local function measure_legend_column(entries)
+		local metrics = {
+			entries = {},
+			control_width = 0,
+			description_width = 0
+		}
+		for index, entry in ipairs(entries) do
+			local measured = self:_measure_slot_legend_entry(slots_panel, entry[1], entry[2], legend_font_size)
+			metrics.entries[index] = measured
+			metrics.control_width = math.max(metrics.control_width, measured.control_width)
+			metrics.description_width = math.max(metrics.description_width, measured.description_width)
 		end
-		return math.floor(legend_top + (legend_bottom - legend_top - legend_item_height) * (index - 1) / (count - 1) + 0.5)
+		metrics.width = metrics.control_width + 8 + metrics.description_width
+		return metrics
 	end
 
-	-- Keep the heading clear of the page selector in the upper-left corner.
-	local section_title = slots_panel:child("section_title")
-	if alive(section_title) then
-		section_title:set_x(98)
-		section_title:set_w(math.max(80, legend_start_x - 108))
+	local selection_metrics = measure_legend_column(selection_legend)
+	local editing_metrics = measure_legend_column(editing_legend)
+	local legend_gap = 12
+	local right_padding = 14
+	local legend_total_width = selection_metrics.width + legend_gap + editing_metrics.width
+	local legend_start_x = math.max(10, left_w - right_padding - legend_total_width)
+	local legend_x = {legend_start_x, legend_start_x + selection_metrics.width + legend_gap}
+
+	local section_description = slots_panel:child("section_description")
+	if alive(section_description) then
+		local description_width_limit = math.max(80, legend_start_x - 20)
+		local description_font_size = section_description:font_size()
+		ExtendedPanel.make_fine_text(section_description)
+		while section_description:w() > description_width_limit and description_font_size > 9 do
+			description_font_size = description_font_size - 1
+			section_description:set_font_size(description_font_size)
+			ExtendedPanel.make_fine_text(section_description)
+		end
+		section_description:set_x(10)
 	end
 
-	for index = 1, #selection_legend do
+	local legend_top = 10
+	local legend_item_height = 16
+	local legend_row_gap = 2
+	local function legend_row_y(index)
+		return legend_top + (index - 1) * (legend_item_height + legend_row_gap)
+	end
+
+	for index, entry in ipairs(selection_metrics.entries) do
 		self:_add_slot_legend_item(
 			slots_panel,
-			selection_legend[index][1],
-			selection_legend[index][2],
+			entry,
 			legend_x[1],
-			legend_row_y(index, #selection_legend),
-			first_legend_width,
-			UI.blue
+			legend_row_y(index),
+			selection_metrics.control_width,
+			selection_metrics.description_width,
+			UI.blue,
+			legend_font_size
 		)
 	end
-	for index = 1, #editing_legend do
+	for index, entry in ipairs(editing_metrics.entries) do
 		self:_add_slot_legend_item(
 			slots_panel,
-			editing_legend[index][1],
-			editing_legend[index][2],
+			entry,
 			legend_x[2],
-			legend_row_y(index, #editing_legend),
-			second_legend_width,
-			UI.accent
+			legend_row_y(index),
+			editing_metrics.control_width,
+			editing_metrics.description_width,
+			UI.accent,
+			legend_font_size
 		)
 	end
 
@@ -831,9 +853,9 @@ function SaveManagerGui:refresh()
 	self._slot_rows_per_page = slot_rows_per_page
 
 	if slot_pages > 1 then
-		self:_add_button(slots_panel, "<", 10, 4, 24, 22, "page_slots", -1, Color("263744"))
-		self:_add_text(slots_panel, "slot_page", string.format("%d/%d", self._slot_page, slot_pages), 36, 4, 38, 22, math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted, "center")
-		self:_add_button(slots_panel, ">", 76, 4, 21, 22, "page_slots", 1, Color("263744"))
+		self:_add_button(slots_panel, "<", 10, 46, 24, 22, "page_slots", -1, Color("263744"))
+		self:_add_text(slots_panel, "slot_page", string.format("%d/%d", self._slot_page, slot_pages), 36, 46, 38, 22, math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted, "center")
+		self:_add_button(slots_panel, ">", 76, 46, 21, 22, "page_slots", 1, Color("263744"))
 	end
 
 	if #occupied_slots == 0 then
