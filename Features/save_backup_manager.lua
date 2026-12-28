@@ -526,12 +526,54 @@ function SavefileManager:_schedule_local_periodic_backups()
 	self:_start_local_periodic_backups()
 end
 
+local function choose_restore_active_slot(manager, data)
+	local current_slot = data.current_slot
+	if current_slot ~= nil and type(data[current_slot]) == "table" then
+		return current_slot
+	end
+
+	local preferred_slot = tonumber(manager._save_manager_target_slot)
+	if preferred_slot and type(data[preferred_slot]) == "table" then
+		data.current_slot = preferred_slot
+		log_backup("backup had no valid active slot; using the selected target slot " .. tostring(preferred_slot))
+		return preferred_slot
+	end
+
+	local first_numeric_key
+	local first_string_key
+	for key, value in pairs(data) do
+		if key ~= "current_slot" and key ~= "_sblt_cus_slot_names" and type(value) == "table" then
+			local numeric_key = tonumber(key)
+			if numeric_key and numeric_key > 0 and numeric_key == math.floor(numeric_key) then
+				if not first_numeric_key or numeric_key < tonumber(first_numeric_key) then
+					first_numeric_key = key
+				end
+			elseif type(key) == "string" and (not first_string_key or key < first_string_key) then
+				first_string_key = key
+			end
+		end
+	end
+
+	local fallback_slot = first_numeric_key or first_string_key
+	if fallback_slot ~= nil then
+		data.current_slot = fallback_slot
+		log_backup("backup had no valid active slot; selected the first available profile " .. tostring(fallback_slot))
+	end
+	return fallback_slot
+end
+
 local function apply_restored_data(manager, data, entry, on_success, on_failure)
 	if not has_progress_slot_data(data) then
 		log_backup("selected backup does not contain a valid progress-slot set", true)
 		manager._local_restore_busy = nil
 		manager._local_restore_profile_directory = nil
 		if type(on_failure) == "function" then on_failure("INVALID_BACKUP_DATA") end
+		return
+	end
+	if choose_restore_active_slot(manager, data) == nil then
+		manager._local_restore_busy = nil
+		manager._local_restore_profile_directory = nil
+		if type(on_failure) == "function" then on_failure("NO_RESTORABLE_PROGRESS_SLOT") end
 		return
 	end
 
@@ -579,6 +621,7 @@ local function apply_restored_data(manager, data, entry, on_success, on_failure)
 
 			if not success then
 				manager._suppress_local_backup_once = nil
+				manager._save_manager_metadata_dirty = true
 				log_backup("backup was loaded, but could not be written to the primary save system: " .. tostring(status or "unknown error"), true)
 				if type(on_failure) == "function" then
 					on_failure("PRIMARY_SAVE_FAILED: " .. tostring(status or "unknown error"))
