@@ -1092,12 +1092,18 @@ function SaveManagerGui:_slot_name_enter_text(o, value)
 		return
 	end
 
-	local current_length = utf8.len(edit.text:text()) or 0
-	local remaining = SLOT_NAME_MAX_LENGTH - current_length
-	if remaining > 0 then
-		local clipped = utf8.sub(value, 1, remaining)
-		if clipped and clipped ~= "" then
-			edit.text:replace_text(clipped)
+	if _G.IS_VR then
+		edit.text:set_text(utf8.sub(value, 1, SLOT_NAME_MAX_LENGTH))
+	else
+		local current_length = utf8.len(edit.text:text()) or 0
+		local selection_start, selection_end = edit.text:selection()
+		local selected_length = math.abs((selection_end or selection_start or 0) - (selection_start or 0))
+		local remaining = SLOT_NAME_MAX_LENGTH - current_length + selected_length
+		if remaining > 0 then
+			local clipped = utf8.sub(value, 1, remaining)
+			if clipped and clipped ~= "" then
+				edit.text:replace_text(clipped)
+			end
 		end
 	end
 	self:_update_inline_name_caret()
@@ -1224,7 +1230,7 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 	SaveManagerGui.super.mouse_pressed(self, button, x, y)
 	if button ~= LEFT_MOUSE then return end
 	if action then
-		if action.action == "slot_title" or action.action == "select_slot" then
+		if action.action == "slot_name" or action.action == "select_slot" then
 			local save_manager = manager()
 			if save_manager then
 				save_manager._save_manager_target_slot = action.data
