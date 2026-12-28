@@ -8,6 +8,7 @@ local SAVE_MANAGER_NODE = "sblt_cus_save_manager"
 local LEFT_MOUSE = Idstring("0")
 local RIGHT_MOUSE = Idstring("1")
 local ROW_HEIGHT = 36
+local SLOT_NAME_MAX_LENGTH = 32
 local UI = {
 	background = Color("111720"),
 	panel = Color("1A2430"),
@@ -99,6 +100,9 @@ function SaveManagerGui:_setup(is_start_page, component_data)
 	self._hovered_action = nil
 	self._dragging_slot = nil
 	self._drag_hover_slot = nil
+	self._drag_ghost = nil
+	self._drag_ghost_snapshot = nil
+	self._slot_name_edit = nil
 	self:refresh()
 end
 
@@ -228,7 +232,7 @@ function SaveManagerGui:_add_row(parent, title, subtitle, x, y, w, h, action, da
 	return row
 end
 
-function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h, accent)
+function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h, accent, edit_value, edit_prefix)
 	local row = parent:panel({
 		x = x, y = y, w = w, h = h,
 		layer = 10
@@ -248,15 +252,24 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 	local delete_x = w - delete_width - 4
 	local text_width = math.max(50, delete_x - 18)
 	local title_height = math.floor(h * 0.56)
-	self:_add_text(row, "title", title, 10, 0, text_width, title_height, tweak_data.menu.pd2_small_font_size, UI.text)
+	local title_text = self:_add_text(row, "title", title, 10, 0, text_width, title_height, tweak_data.menu.pd2_small_font_size, UI.text)
+	local subtitle_text
 	if subtitle and subtitle ~= "" then
-		self:_add_text(row, "subtitle", subtitle, 10, math.floor(h * 0.52), text_width, math.floor(h * 0.44), math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted)
+		subtitle_text = self:_add_text(row, "subtitle", subtitle, 10, math.floor(h * 0.52), text_width, math.floor(h * 0.44), math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted)
 	end
 
 	self._slot_rows[slot] = {
 		panel = row,
 		background = background,
-		base_color = UI.panel_alt
+		base_color = UI.panel_alt,
+		title_text = title_text,
+		subtitle_text = subtitle_text,
+		display_title = title,
+		subtitle = subtitle,
+		edit_value = edit_value or title,
+		edit_prefix = edit_prefix or "",
+		text_width = text_width,
+		title_height = title_height
 	}
 	self._actions[#self._actions + 1] = {
 		panel = row,
@@ -266,8 +279,8 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 		base_color = UI.panel_alt
 	}
 
-	-- Right-click this title to rename. Left-click anywhere in the row to
-	-- select it or drag it onto another visible slot.
+	-- Right-click the title to edit it inline. The field is attached to this
+	-- same row; the title is never sent to a modal keyboard dialog.
 	local title_hitbox = row:panel({
 		name = "slot_title_hitbox_" .. tostring(slot),
 		x = 10,
@@ -278,7 +291,7 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 	})
 	self._actions[#self._actions + 1] = {
 		panel = title_hitbox,
-		action = "slot_title",
+		action = "slot_name",
 		data = slot
 	}
 
@@ -295,6 +308,7 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 	)
 	return row
 end
+
 function SaveManagerGui:_add_add_slot_row(parent, x, y, w, h)
 	local row = parent:panel({
 		x = x, y = y, w = w, h = h,
@@ -390,6 +404,7 @@ function SaveManagerGui:refresh()
 	self._actions = {}
 	self._slot_rows = {}
 	self._hovered_action = nil
+	self._drag_ghost = nil
 
 	local save_manager = manager()
 	local slots = Global.save_slots or {}
@@ -544,6 +559,10 @@ function SaveManagerGui:refresh()
 				NAME = slot_name
 			}) or slot_name
 			local title = slot_title .. markers
+			local edit_prefix = has_custom_name and loc("sblt_cus_save_manager_slot_display", {
+				SLOT = tostring(slot),
+				NAME = ""
+			}) or ""
 			local subtitle = data.game_version and tostring(data.game_version) or ""
 			if data.save_time then
 				subtitle = subtitle ~= "" and (subtitle .. "  |  " .. tostring(data.save_time)) or tostring(data.save_time)
@@ -560,7 +579,9 @@ function SaveManagerGui:refresh()
 				slot_area_y + (index - first) * slot_rows_h,
 				left_w - 16,
 				slot_row_height,
-				accent
+				accent,
+				slot_name,
+				edit_prefix
 			)
 		end
 	end
@@ -775,8 +796,6 @@ function SaveManagerGui:_handle_action(action)
 		if target_slot then
 			save_manager:_save_manager_load_selected_slot(target_slot)
 		end
-	elseif action.action == "rename_slot" then
-		save_manager:_save_manager_rename_slot(data)
 	elseif action.action == "move_slot" then
 		if type(data) == "table" then
 			save_manager:_save_manager_move_slot(data.slot, data.direction)
@@ -816,17 +835,323 @@ function SaveManagerGui:_handle_action(action)
 	end
 end
 
-function SaveManagerGui:_find_slot_row(x, y)
-	for slot, row_data in pairs(self._slot_rows or {}) do
-		if row_data.panel and alive(row_data.panel) and row_data.panel:inside(x, y) then
-			return slot
-		end
+function SaveManagerGui:_remove_drag_ghost()
+	if alive(self._drag_ghost) and alive(self._root) then
+		self._root:remove(self._drag_ghost)
 	end
-	return nil
+	self._drag_ghost = nil
 end
 
-function SaveManagerGui:mouse_moved(button, x, y)
+function SaveManagerGui:_update_drag_ghost(x, y)
+	if self._dragging_slot == nil or not alive(self._root) then
+		self:_remove_drag_ghost()
+		return
+	end
+
+	local snapshot = self._drag_ghost_snapshot or {}
+	if not alive(self._drag_ghost) then
+		local ghost_w = math.min(245, math.max(150, self._root:w() - 16))
+		local ghost_h = ROW_HEIGHT
+		local ghost = self._root:panel({
+			name = "sblt_cus_save_manager_drag_shadow",
+			x = 0,
+			y = 0,
+			w = ghost_w,
+			h = ghost_h,
+			layer = 300
+		})
+		ghost:rect({
+			color = UI.panel_alt:with_alpha(0.88),
+			alpha = 0.92,
+			layer = -1
+		})
+		ghost:rect({
+			color = UI.accent:with_alpha(0.95),
+			w = 3,
+			layer = 2
+		})
+		ghost:rect({
+			color = UI.border:with_alpha(0.95),
+			x = 3,
+			w = ghost_w - 3,
+			h = 1,
+			layer = 2
+		})
+		-- Three small bars form a compact slot/grip silhouette.
+		for index = 1, 3 do
+			ghost:rect({
+				color = UI.muted:with_alpha(0.9),
+				x = 9,
+				y = 10 + (index - 1) * 6,
+				w = 8,
+				h = 2,
+				layer = 3
+			})
+		end
+		self:_add_text(ghost, "drag_title", snapshot.title or ("SLOT " .. tostring(self._dragging_slot)), 25, 1, ghost_w - 31, 20, tweak_data.menu.pd2_small_font_size, UI.text)
+		if snapshot.subtitle and snapshot.subtitle ~= "" then
+			self:_add_text(ghost, "drag_subtitle", snapshot.subtitle, 25, 19, ghost_w - 31, 14, math.max(10, tweak_data.menu.pd2_small_font_size - 5), UI.muted)
+		end
+		ghost:set_alpha(0.82)
+		self._drag_ghost = ghost
+	end
+
+	local local_x = x - self._root:world_x()
+	local local_y = y - self._root:world_y()
+	local width = self._drag_ghost:w()
+	local height = self._drag_ghost:h()
+	local ghost_x = math.max(4, math.min(local_x + 18, self._root:w() - width - 4))
+	local ghost_y = math.max(4, math.min(local_y + 16, self._root:h() - height - 4))
+	self._drag_ghost:set_position(ghost_x, ghost_y)
+end
+
+function SaveManagerGui:_set_inline_name_edit_input(active)
+	local edit = self._slot_name_edit
+	if not edit then
+		return
+	end
+
+	local row = edit.row
+	if alive(row) then
+		row:key_press(active and callback(self, self, "_slot_name_key_press") or nil)
+		row:key_release(active and callback(self, self, "_slot_name_key_release") or nil)
+		row:enter_text(active and callback(self, self, "_slot_name_enter_text") or nil)
+	end
+
+	if active then
+		self._ws:connect_keyboard(Input:keyboard())
+		local menu = managers.menu and managers.menu:active_menu()
+		local input = menu and menu.input
+		if input then
+			input:set_back_enabled(false)
+			input:accept_input(false)
+			input:set_force_input(false)
+			input:deactivate_mouse()
+			edit.menu_input = input
+		end
+		if _G.IS_VR then
+			Input:keyboard():show_with_text(edit.text:text(), SLOT_NAME_MAX_LENGTH)
+		end
+	else
+		if self._ws then
+			self._ws:disconnect_keyboard()
+		end
+		local input = edit.menu_input
+		if input then
+			input:activate_mouse()
+			input:accept_input(true)
+			input:set_back_enabled(true)
+		end
+	end
+end
+
+function SaveManagerGui:_update_inline_name_caret()
+	local edit = self._slot_name_edit
+	if not edit or not alive(edit.text) or not alive(edit.caret) then
+		return
+	end
+
+	local blink = InputUtils.common_text_input_update_caret(edit.text, edit.caret, true, nil, {y = 3})
+	if blink then
+		if not edit.blinking then
+			edit.caret:animate(self.slot_name_caret_blink)
+			edit.blinking = true
+		end
+	else
+		edit.caret:stop()
+		edit.caret:set_alpha(1)
+		edit.blinking = false
+	end
+end
+
+function SaveManagerGui.slot_name_caret_blink(o)
+	while true do
+		o:set_alpha(1)
+		wait(0.35)
+		o:set_alpha(0.2)
+		wait(0.35)
+	end
+end
+
+function SaveManagerGui:_begin_inline_name_edit(slot)
+	if self._slot_name_edit then
+		self:_finish_inline_name_edit(true)
+	end
+
+	local row_data = self._slot_rows and self._slot_rows[slot]
+	if not row_data or not alive(row_data.panel) or not alive(row_data.title_text) then
+		return false
+	end
+
+	local value = tostring(row_data.edit_value or "")
+	local text = row_data.title_text
+	local prefix
+	local prefix_width = 0
+
+	text:set_text(value)
+	text:set_x(10)
+	text:set_w(row_data.text_width)
+	if row_data.edit_prefix ~= "" then
+		prefix = self:_add_text(
+			row_data.panel,
+			"slot_name_edit_prefix",
+			row_data.edit_prefix,
+			10,
+			0,
+			row_data.text_width,
+			row_data.title_height,
+			tweak_data.menu.pd2_small_font_size,
+			UI.muted
+		)
+		local _, _, measured_width = prefix:text_rect()
+		prefix_width = math.min(row_data.text_width - 48, math.max(0, measured_width))
+		prefix:set_w(prefix_width + 4)
+		text:set_x(10 + prefix_width + 6)
+		text:set_w(math.max(40, row_data.text_width - prefix_width - 6))
+	end
+
+	local length = utf8.len(value) or 0
+	text:set_selection(length, length)
+	local caret = row_data.panel:rect({
+		name = "slot_name_edit_caret",
+		x = text:x(),
+		y = text:y() + 3,
+		w = 2,
+		h = math.max(8, text:h() - 6),
+		color = UI.accent,
+		layer = 90
+	})
+
+	self._slot_name_edit = {
+		slot = slot,
+		row = row_data.panel,
+		text = text,
+		caret = caret,
+		prefix = prefix,
+		original_value = value,
+		key_pressed = nil
+	}
+	row_data.background:set_color(UI.border)
+	self:_set_inline_name_edit_input(true)
+	self:_update_inline_name_caret()
+	managers.menu_component:post_event("menu_enter")
+	return true
+end
+
+function SaveManagerGui:_clear_inline_name_edit()
+	local edit = self._slot_name_edit
+	if not edit then
+		return nil
+	end
+
+	if alive(edit.text) then
+		edit.text:stop()
+	end
+	self:_set_inline_name_edit_input(false)
+	if alive(edit.caret) and alive(edit.row) then
+		edit.row:remove(edit.caret)
+	end
+	if alive(edit.prefix) and alive(edit.row) then
+		edit.row:remove(edit.prefix)
+	end
+	self._slot_name_edit = nil
+	managers.menu_component:post_event("menu_exit")
+	return edit
+end
+
+function SaveManagerGui:_finish_inline_name_edit(save_changes)
+	local edit = self._slot_name_edit
+	if not edit then
+		return false
+	end
+
+	local slot = edit.slot
+	local value = edit.text and alive(edit.text) and edit.text:text() or edit.original_value
+	local cleared = self:_clear_inline_name_edit()
+	if save_changes then
+		local save_manager = manager()
+		if save_manager and type(save_manager._save_manager_set_slot_name) == "function" then
+			save_manager:_save_manager_set_slot_name(slot, value)
+		else
+			self:refresh()
+		end
+	else
+		self:refresh()
+	end
+	return true
+end
+
+function SaveManagerGui:_slot_name_enter_text(o, value)
+	local edit = self._slot_name_edit
+	if not edit or not alive(edit.text) or type(value) ~= "string" then
+		return
+	end
+
+	local byte = string.byte(value)
+	if byte and byte < 32 then
+		return
+	end
+
+	local current_length = utf8.len(edit.text:text()) or 0
+	local remaining = SLOT_NAME_MAX_LENGTH - current_length
+	if remaining > 0 then
+		local clipped = utf8.sub(value, 1, remaining)
+		if clipped and clipped ~= "" then
+			edit.text:replace_text(clipped)
+		end
+	end
+	self:_update_inline_name_caret()
+end
+
+function SaveManagerGui:_slot_name_key_repeat(o, key)
+	wait(0.6)
+	while self._slot_name_edit and self._slot_name_edit.key_pressed == key do
+		local edit = self._slot_name_edit
+		InputUtils.common_text_input_key_press(edit.text, key, SLOT_NAME_MAX_LENGTH, false, nil, nil, nil)
+		self:_update_inline_name_caret()
+		wait(0.03)
+	end
+end
+
+function SaveManagerGui:_slot_name_key_press(o, key)
+	local edit = self._slot_name_edit
+	if not edit or not alive(edit.text) then
+		return
+	end
+
+	edit.key_pressed = key
+	edit.text:stop()
+	edit.text:animate(callback(self, self, "_slot_name_key_repeat"), key)
+	InputUtils.common_text_input_key_press(
+		edit.text,
+		key,
+		SLOT_NAME_MAX_LENGTH,
+		false,
+		callback(self, self, "_finish_inline_name_edit", true),
+		callback(self, self, "_finish_inline_name_edit", false),
+		nil
+	)
+	self:_update_inline_name_caret()
+end
+
+function SaveManagerGui:_slot_name_key_release(o, key)
+	local edit = self._slot_name_edit
+	if not edit then
+		return
+	end
+	if edit.key_pressed == key then
+		edit.key_pressed = false
+	end
+	self:_update_inline_name_caret()
+end
+
+function SaveManagerGui:_find_slot_row(function SaveManagerGui:mouse_moved(button, x, y)
+	if self._slot_name_edit then
+		return true, "arrow"
+	end
+
 	if self._dragging_slot ~= nil then
+		self:_update_drag_ghost(x, y)
 		local target_slot = self:_find_slot_row(x, y)
 		self._drag_hover_slot = target_slot
 
@@ -872,19 +1197,16 @@ function SaveManagerGui:mouse_moved(button, x, y)
 end
 
 function SaveManagerGui:mouse_pressed(button, x, y)
+	if self._slot_name_edit then
+		return true
+	end
 	if managers.menu_scene and managers.menu_scene:input_focus() then return false end
 
 	local action = self:_find_action(x, y)
-	-- Handle rename on mouse-down. Some PAYDAY 2 menu-component paths do not
-	-- forward mouse_clicked consistently, while mouse_pressed is delivered
-	-- for every mouse button. Restrict it to the slot-title hitbox so a
-	-- right-click elsewhere never triggers an unrelated action.
+	-- Right-click begins editing in the row itself.
 	if button == RIGHT_MOUSE then
-		if action and action.action == "slot_title" then
-			local save_manager = manager()
-			if save_manager then
-				save_manager:_save_manager_rename_slot(action.data)
-			end
+		if action and action.action == "slot_name" then
+			self:_begin_inline_name_edit(action.data)
 			return true
 		end
 		return false
@@ -900,8 +1222,13 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 				self._dragging_slot = action.data
 				self._drag_hover_slot = action.data
 				local row_data = self._slot_rows and self._slot_rows[action.data]
-				if row_data and row_data.background and alive(row_data.background) then
+				if row_data then
 					row_data.background:set_color(UI.accent)
+					self._drag_ghost_snapshot = {
+						title = row_data.display_title,
+						subtitle = row_data.subtitle
+					}
+					self:_update_drag_ghost(x, y)
 				end
 			end
 			return true
@@ -913,8 +1240,7 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 end
 
 function SaveManagerGui:mouse_clicked(o, button, x, y)
-	-- Right-click was already consumed by mouse_pressed. Swallow the matching
-	-- click event as well, preventing a second rename dialog on some builds.
+	-- Right-click is consumed when it starts the inline text editor.
 	if button == RIGHT_MOUSE then
 		return true
 	end
@@ -945,6 +1271,8 @@ function SaveManagerGui:mouse_released(o, button, x, y)
 	local target_slot = self:_find_slot_row(x, y)
 	self._dragging_slot = nil
 	self._drag_hover_slot = nil
+	self:_remove_drag_ghost()
+	self._drag_ghost_snapshot = nil
 	SaveManagerGui.super.mouse_released(self, o, button, x, y)
 
 	local save_manager = manager()
