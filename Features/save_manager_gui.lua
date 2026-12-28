@@ -272,8 +272,10 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 		x = x, y = y, w = w, h = h,
 		layer = 10
 	})
+	local target_color = UI.accent
+	local row_base_color = is_target and target_color or UI.panel_alt
 	local background = row:rect({
-		color = UI.panel_alt,
+		color = row_base_color,
 		alpha = 1,
 		layer = -1
 	})
@@ -298,28 +300,21 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 			UI.green
 		)
 	end
-	if is_target then
-		text_right_edge = self:_add_slot_status_badge(
-			row,
-			loc("sblt_cus_save_manager_marker_target"),
-			text_right_edge,
-			badge_y,
-			badge_height,
-			UI.accent
-		)
-	end
 	local text_width = math.max(50, text_right_edge - 10)
 	local title_height = math.floor(h * 0.56)
-	local title_text = self:_add_text(row, "title", title, 10, 0, text_width, title_height, tweak_data.menu.pd2_small_font_size, UI.text)
+	local title_color = is_target and UI.background or UI.text
+	local subtitle_color = is_target and UI.background or UI.muted
+	local title_text = self:_add_text(row, "title", title, 10, 0, text_width, title_height, tweak_data.menu.pd2_small_font_size, title_color)
 	local subtitle_text
 	if subtitle and subtitle ~= "" then
-		subtitle_text = self:_add_text(row, "subtitle", subtitle, 10, math.floor(h * 0.52), text_width, math.floor(h * 0.44), math.max(11, tweak_data.menu.pd2_small_font_size - 4), UI.muted)
+		subtitle_text = self:_add_text(row, "subtitle", subtitle, 10, math.floor(h * 0.52), text_width, math.floor(h * 0.44), math.max(11, tweak_data.menu.pd2_small_font_size - 4), subtitle_color)
 	end
 
 	self._slot_rows[slot] = {
 		panel = row,
 		background = background,
-		base_color = UI.panel_alt,
+		base_color = row_base_color,
+		is_target = is_target == true,
 		title_text = title_text,
 		subtitle_text = subtitle_text,
 		display_title = title,
@@ -334,7 +329,8 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 		background = background,
 		action = "select_slot",
 		data = slot,
-		base_color = UI.panel_alt
+		base_color = row_base_color,
+		preserve_base_on_hover = is_target == true
 	}
 
 	-- Right-click the title to edit it inline. The field is attached to this
@@ -1375,7 +1371,8 @@ function SaveManagerGui:mouse_moved(button, x, y)
 				hovered = action
 			end
 			if action.background then
-				action.background:set_color(inside and UI.border or action.base_color)
+				local hover_color = inside and (action.preserve_base_on_hover and action.base_color or UI.border) or action.base_color
+				action.background:set_color(hover_color)
 			end
 		end
 	end
