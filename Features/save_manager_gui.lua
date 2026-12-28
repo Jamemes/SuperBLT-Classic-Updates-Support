@@ -875,9 +875,18 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 	if managers.menu_scene and managers.menu_scene:input_focus() then return false end
 
 	local action = self:_find_action(x, y)
-	-- Right-click rename is handled by mouse_clicked, which the menu
-	-- component manager routes with the full mouse event signature.
+	-- Handle rename on mouse-down. Some PAYDAY 2 menu-component paths do not
+	-- forward mouse_clicked consistently, while mouse_pressed is delivered
+	-- for every mouse button. Restrict it to the slot-title hitbox so a
+	-- right-click elsewhere never triggers an unrelated action.
 	if button == RIGHT_MOUSE then
+		if action and action.action == "slot_title" then
+			local save_manager = manager()
+			if save_manager then
+				save_manager:_save_manager_rename_slot(action.data)
+			end
+			return true
+		end
 		return false
 	end
 
@@ -904,16 +913,10 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 end
 
 function SaveManagerGui:mouse_clicked(o, button, x, y)
+	-- Right-click was already consumed by mouse_pressed. Swallow the matching
+	-- click event as well, preventing a second rename dialog on some builds.
 	if button == RIGHT_MOUSE then
-		local action = self:_find_action(x, y)
-		if action and action.action == "slot_title" then
-			local save_manager = manager()
-			if save_manager then
-				save_manager:_save_manager_rename_slot(action.data)
-			end
-			return true
-		end
-		return false
+		return true
 	end
 
 	local save_manager = manager()
