@@ -477,46 +477,32 @@ function SavefileManager:_save_manager_show_startup_notice()
 	return false
 end
 
-function SavefileManager:_save_manager_rename_slot(target_slot)
-	local slots = Global and Global.save_slots
+function SavefileManager:_save_manager_set_slot_name(target_slot, input_text)
 	local slot = tonumber(target_slot)
-	if not slot or not slot_exists(slots, slot) then
+	local slots = Global and Global.save_slots
+	if not slot or not slot_exists(slots, slot) or type(input_text) ~= "string" then
 		return false
 	end
 
-	local data = slots[slot]
-	local current_name = get_slot_name(slots, data, slot)
-	if not managers.system_menu or type(managers.system_menu.show_keyboard_input) ~= "function" then
-		log_manager("keyboard input dialog is unavailable; could not rename slot " .. tostring(slot), true)
-		return false
+	local name = input_text:gsub("^%s+", ""):gsub("%s+$", "")
+	local fallback = default_slot_name(slot)
+	slots._sblt_cus_slot_names = type(slots._sblt_cus_slot_names) == "table" and slots._sblt_cus_slot_names or {}
+
+	-- A blank value or the visible default SLOT N means that no custom name
+	-- is assigned. The GUI will render the default label again.
+	if name == "" or name == fallback then
+		slots._sblt_cus_slot_names[slot] = nil
+	else
+		slots._sblt_cus_slot_names[slot] = name
 	end
+	slots[slot]._sblt_cus_slot_name = nil
 
-	managers.system_menu:show_keyboard_input({
-		title = loc("sblt_cus_save_manager_rename_slot_title"),
-		text = loc("sblt_cus_save_manager_rename_slot_text", {SLOT = tostring(slot)}),
-		input_text = current_name,
-		input_type = "default",
-		max_count = 32,
-		callback_func = function(success, input_text)
-			if not success or type(input_text) ~= "string" then
-				return
-			end
-
-			local name = input_text:gsub("^%s+", ""):gsub("%s+$", "")
-			local current_slots = Global and Global.save_slots
-			if not slot_exists(current_slots, slot) then
-				return
-			end
-			current_slots._sblt_cus_slot_names = type(current_slots._sblt_cus_slot_names) == "table" and current_slots._sblt_cus_slot_names or {}
-			current_slots._sblt_cus_slot_names[slot] = name ~= "" and name or nil
-			current_slots[slot]._sblt_cus_slot_name = nil
-			self._save_manager_metadata_dirty = true
-			self:_save()
-			self:_save_manager_refresh()
-		end
-	})
+	self._save_manager_metadata_dirty = true
+	self:_save()
+	self:_save_manager_refresh()
 	return true
 end
+
 function SavefileManager:_save_manager_swap_slots(source_slot, target_slot)
 	local source = tonumber(source_slot)
 	local target = tonumber(target_slot)
