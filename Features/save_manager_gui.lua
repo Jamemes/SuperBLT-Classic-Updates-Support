@@ -245,6 +245,60 @@ function SaveManagerGui:_add_row(parent, title, subtitle, x, y, w, h, action, da
 	return row
 end
 
+function SaveManagerGui:_add_import_slot_row(parent, source_slot, origin, x, y, w, h, action, data, accent)
+	local row = parent:panel({
+		x = x, y = y, w = w, h = h,
+		layer = 10
+	})
+	local background = row:rect({
+		color = UI.panel_alt,
+		alpha = 1,
+		layer = -1
+	})
+	row:rect({
+		x = 0, y = 0, w = 3, h = h,
+		color = accent or UI.blue,
+		layer = 1
+	})
+
+	local title_width = math.min(150, math.floor(w * 0.32))
+	self:_add_text(
+		row,
+		"import_filename",
+		string.format("save%03d.sav", source_slot),
+		10,
+		0,
+		title_width,
+		h,
+		tweak_data.menu.pd2_small_font_size,
+		UI.text
+	)
+	local description = self:_add_text(
+		row,
+		"import_origin",
+		loc("sblt_cus_save_manager_import_slot_origin", {ORIGIN = tostring(origin or "")}),
+		title_width + 18,
+		0,
+		math.max(20, w - title_width - 30),
+		h,
+		math.max(8, math.floor(tweak_data.menu.pd2_small_font_size * 0.5)),
+		UI.muted,
+		"right"
+	)
+	description:set_alpha(0.6)
+
+	if action then
+		self._actions[#self._actions + 1] = {
+			panel = row,
+			background = background,
+			action = action,
+			data = data,
+			base_color = UI.panel_alt
+		}
+	end
+	return row
+end
+
 function SaveManagerGui:_add_slot_status_badge(parent, label, right_edge, y, h, color)
 	local display_text = tostring(label or "")
 	local font_size = math.max(9, tweak_data.menu.pd2_small_font_size - 6)
@@ -272,7 +326,7 @@ function SaveManagerGui:_add_slot_row(parent, slot, title, subtitle, x, y, w, h,
 		x = x, y = y, w = w, h = h,
 		layer = 10
 	})
-	local target_color = UI.accent
+	local target_color = Color("7B8794")
 	local row_base_color = is_target and target_color or UI.panel_alt
 	local background = row:rect({
 		color = row_base_color,
@@ -622,7 +676,7 @@ function SaveManagerGui:refresh()
 			elseif count_items(data) == 0 then
 				subtitle = loc("sblt_cus_save_manager_empty")
 			end
-			local accent = is_active and UI.green or (is_target and UI.accent or UI.blue)
+			local accent = is_active and UI.green or (is_target and Color("AEB7C1") or UI.blue)
 			self:_add_slot_row(
 				slots_panel,
 				slot,
@@ -710,8 +764,18 @@ function SaveManagerGui:refresh()
 		for index = first, last do
 			local source_slot = import_slots[index]
 			local source_label = external_slot_names[source_slot] or loc("sblt_cus_save_manager_external")
-			local title = string.format("save%03d.sav  -  %s", source_slot, source_label)
-			self:_add_row(imports_panel, title, nil, 8, import_row_y + (index - first) * (import_row_height + 3), right_w - 16, import_row_height, target_slot and "import" or nil, source_slot, UI.blue)
+			self:_add_import_slot_row(
+				imports_panel,
+				source_slot,
+				source_label,
+				8,
+				import_row_y + (index - first) * (import_row_height + 3),
+				right_w - 16,
+				import_row_height,
+				target_slot and "import" or nil,
+				source_slot,
+				UI.blue
+			)
 		end
 	end
 	if import_pages > 1 then
