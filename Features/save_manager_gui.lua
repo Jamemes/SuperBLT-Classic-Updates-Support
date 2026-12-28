@@ -926,7 +926,9 @@ function SaveManagerGui:mouse_released(button, x, y)
 	end
 
 	local source_slot = self._dragging_slot
-	local target_slot = self:_find_slot_row(x, y) or self._drag_hover_slot
+	-- Only drop onto the row currently under the pointer. Releasing outside
+	-- the list cancels the reorder instead of using a stale hover target.
+	local target_slot = self:_find_slot_row(x, y)
 	self._dragging_slot = nil
 	self._drag_hover_slot = nil
 
