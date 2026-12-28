@@ -875,14 +875,9 @@ function SaveManagerGui:mouse_pressed(button, x, y)
 	if managers.menu_scene and managers.menu_scene:input_focus() then return false end
 
 	local action = self:_find_action(x, y)
+	-- Right-click rename is handled by mouse_clicked, which the menu
+	-- component manager routes with the full mouse event signature.
 	if button == RIGHT_MOUSE then
-		if action and action.action == "slot_title" then
-			local save_manager = manager()
-			if save_manager then
-				save_manager:_save_manager_rename_slot(action.data)
-			end
-			return true
-		end
 		return false
 	end
 
@@ -910,7 +905,15 @@ end
 
 function SaveManagerGui:mouse_clicked(o, button, x, y)
 	if button == RIGHT_MOUSE then
-		return true
+		local action = self:_find_action(x, y)
+		if action and action.action == "slot_title" then
+			local save_manager = manager()
+			if save_manager then
+				save_manager:_save_manager_rename_slot(action.data)
+			end
+			return true
+		end
+		return false
 	end
 
 	local save_manager = manager()
@@ -925,21 +928,21 @@ function SaveManagerGui:mouse_clicked(o, button, x, y)
 	return SaveManagerGui.super.mouse_clicked(self, o, button, x, y)
 end
 
-function SaveManagerGui:mouse_released(button, x, y)
+function SaveManagerGui:mouse_released(o, button, x, y)
 	if button == RIGHT_MOUSE then
 		return true
 	end
 	if button ~= LEFT_MOUSE or self._dragging_slot == nil then
-		return SaveManagerGui.super.mouse_released(self, button, x, y)
+		return SaveManagerGui.super.mouse_released(self, o, button, x, y)
 	end
 
 	local source_slot = self._dragging_slot
-	-- Only drop onto the row currently under the pointer. Releasing outside
-	-- the list cancels the reorder instead of using a stale hover target.
+	-- PAYDAY 2 passes mouse release as (o, button, x, y). Keep the object
+	-- argument so the pointer coordinates are not shifted.
 	local target_slot = self:_find_slot_row(x, y)
 	self._dragging_slot = nil
 	self._drag_hover_slot = nil
-	SaveManagerGui.super.mouse_released(self, button, x, y)
+	SaveManagerGui.super.mouse_released(self, o, button, x, y)
 
 	local save_manager = manager()
 	if save_manager then
