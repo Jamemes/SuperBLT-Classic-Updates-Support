@@ -934,10 +934,15 @@ function SaveManagerGui:_set_inline_name_edit_input(active)
 		local menu = managers.menu and managers.menu:active_menu()
 		local input = menu and menu.input
 		if input then
-			input:set_back_enabled(false)
-			input:accept_input(false)
-			input:set_force_input(false)
-			input:deactivate_mouse()
+			if type(input.set_back_enabled) == "function" then
+				input:set_back_enabled(false)
+			end
+			if type(input.accept_input) == "function" then
+				input:accept_input(false)
+			end
+			if type(input.deactivate_mouse) == "function" then
+				input:deactivate_mouse()
+			end
 			edit.menu_input = input
 		end
 		if _G.IS_VR then
@@ -949,9 +954,15 @@ function SaveManagerGui:_set_inline_name_edit_input(active)
 		end
 		local input = edit.menu_input
 		if input then
-			input:activate_mouse()
-			input:accept_input(true)
-			input:set_back_enabled(true)
+			if type(input.activate_mouse) == "function" then
+				input:activate_mouse()
+			end
+			if type(input.accept_input) == "function" then
+				input:accept_input(true)
+			end
+			if type(input.set_back_enabled) == "function" then
+				input:set_back_enabled(true)
+			end
 		end
 	end
 end
@@ -962,15 +973,20 @@ function SaveManagerGui:_update_inline_name_caret()
 		return
 	end
 
-	local blink = InputUtils.common_text_input_update_caret(edit.text, edit.caret, true, nil, {y = 3})
-	if blink then
+	local selection_start, selection_end = edit.text:selection()
+	local x, y, w, h = edit.text:selection_rect()
+	if selection_start == selection_end then
+		if w < 3 then
+			w = 3
+		end
+		edit.caret:set_world_shape(x, y + 2, w, h - 4)
 		if not edit.blinking then
 			edit.caret:animate(self.slot_name_caret_blink)
 			edit.blinking = true
 		end
 	else
 		edit.caret:stop()
-		edit.caret:set_alpha(1)
+		edit.caret:set_alpha(0)
 		edit.blinking = false
 	end
 end
@@ -1120,12 +1136,59 @@ function SaveManagerGui:_slot_name_enter_text(o, value)
 	self:_update_inline_name_caret()
 end
 
+function SaveManagerGui:_apply_inline_name_key(edit, key)
+	if not edit or not alive(edit.text) then
+		return false
+	end
+
+	local text = edit.text
+	local selection_start, selection_end = text:selection()
+	local length = utf8.len(text:text()) or 0
+	local selection_min = math.min(selection_start, selection_end)
+	local selection_max = math.max(selection_start, selection_end)
+
+	if key == Idstring("backspace") then
+		if selection_start == selection_end and selection_start > 0 then
+			text:set_selection(selection_start - 1, selection_end)
+		end
+		text:replace_text("")
+	elseif key == Idstring("delete") then
+		if selection_start == selection_end and selection_start < length then
+			text:set_selection(selection_start, selection_end + 1)
+		end
+		text:replace_text("")
+	elseif key == Idstring("left") then
+		if selection_start ~= selection_end then
+			text:set_selection(selection_min, selection_min)
+		elseif selection_start > 0 then
+			text:set_selection(selection_start - 1, selection_start - 1)
+		end
+	elseif key == Idstring("right") then
+		if selection_start ~= selection_end then
+			text:set_selection(selection_max, selection_max)
+		elseif selection_start < length then
+			text:set_selection(selection_start + 1, selection_start + 1)
+		end
+	elseif key == Idstring("home") then
+		text:set_selection(0, 0)
+	elseif key == Idstring("end") then
+		text:set_selection(length, length)
+	else
+		return false
+	end
+
+	self:_update_inline_name_caret()
+	return true
+end
+
 function SaveManagerGui:_slot_name_key_repeat(o, key)
 	wait(0.6)
 	while self._slot_name_edit and self._slot_name_edit.key_pressed == key do
 		local edit = self._slot_name_edit
-		InputUtils.common_text_input_key_press(edit.text, key, SLOT_NAME_MAX_LENGTH, false, nil, nil, nil)
-		self:_update_inline_name_caret()
+		if not self:_apply_inline_name_key(edit, key) then
+			edit.key_pressed = false
+			break
+		end
 		wait(0.03)
 	end
 end
@@ -1136,19 +1199,27 @@ function SaveManagerGui:_slot_name_key_press(o, key)
 		return
 	end
 
-	edit.key_pressed = key
-	edit.text:stop()
-	edit.text:animate(callback(self, self, "_slot_name_key_repeat"), key)
-	InputUtils.common_text_input_key_press(
-		edit.text,
-		key,
-		SLOT_NAME_MAX_LENGTH,
-		false,
-		callback(self, self, "_finish_inline_name_edit", true),
-		callback(self, self, "_finish_inline_name_edit", false),
-		nil
-	)
-	self:_update_inline_name_caret()
+	if key == Idstring("enter") then
+		self:_finish_inline_name_edit(true)
+		return
+	elseif key == Idstring("esc") then
+		self:_finish_inline_name_edit(false)
+		return
+	end
+
+	local repeatable_key = key == Idstring("backspace")
+		or key == Idstring("delete")
+		or key == Idstring("left")
+		or key == Idstring("right")
+		or key == Idstring("home")
+		or key == Idstring("end")
+
+	if repeatable_key then
+		edit.key_pressed = key
+		edit.text:stop()
+		edit.text:animate(callback(self, self, "_slot_name_key_repeat"), key)
+		self:_apply_inline_name_key(edit, key)
+	end
 end
 
 function SaveManagerGui:_slot_name_key_release(o, key)
