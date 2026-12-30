@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.18)
+project(Diesel2ProfileTests LANGUAGES CXX)
+enable_testing()
+add_executable(profile_test profile_test.cpp)
+target_compile_features(profile_test PRIVATE cxx_std_17)
+add_test(NAME synthetic_profiles_and_ambiguity COMMAND profile_test)

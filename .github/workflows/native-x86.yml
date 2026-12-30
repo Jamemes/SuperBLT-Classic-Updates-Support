@@ -1,0 +1,34 @@
+name: Native x86 (experimental)
+on:
+  push:
+    branches: [native-x86]
+    paths:
+      - native-x86/**
+      - .github/workflows/native-x86.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  win32:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test ABI detector (Win32)
+        run: |
+          cmake -S native-x86/tests -B native-x86/_tests -G "Visual Studio 17 2022" -A Win32
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build native-x86/_tests --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir native-x86/_tests -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile guarded SuperBLT baseline (Win32)
+        run: ./native-x86/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WSOCK32-experimental-NOT-universal
+          path: native-x86/dist/
+          if-no-files-found: error

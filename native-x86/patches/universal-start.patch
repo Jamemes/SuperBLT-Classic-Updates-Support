@@ -1,0 +1,1402 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 5dc7605..5491b6a 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1,6 +1,10 @@
+ cmake_minimum_required(VERSION 3.18)
+ project(SuperBLT)
+ 
++if(WIN32 AND NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
++    message(FATAL_ERROR "Native-x86 requires a Win32 toolchain")
++endif()
++
+ # Allow us to attach the winmm.lib dependency to OpenAL on Windows
+ cmake_policy(SET CMP0079 NEW)
+ 
+@@ -224,6 +228,11 @@ if(WIN32)
+ 	# default Windows certificate store without any hassle
+ 	set(CURL_USE_SCHANNEL ON)
+ 
++	# SuperBLT only uses HTTP(S) through Windows Schannel. libpsl is an optional
++	# curl feature and must not become a required external dependency.
++	set(CURL_USE_LIBPSL OFF CACHE BOOL "Disable optional libpsl support" FORCE)
++	set(CURL_USE_LIBPSL OFF)
++
+ 	# TODO enable zlib
+ 
+ 	add_subdirectory(lib/sys/curl EXCLUDE_FROM_ALL)
+diff --git a/platforms/linux/src/hook.cpp b/platforms/linux/src/hook.cpp
+index d466b3a..95db856 100644
+--- a/platforms/linux/src/hook.cpp
++++ b/platforms/linux/src/hook.cpp
+@@ -148,7 +148,7 @@ namespace blt
+ 
+ 	namespace platform
+ 	{
+-		void InitPlatform() {}
++		bool InitPlatform() { return true; }
+ 		void ClosePlatform() {}
+ 
+ 		idstring *last_loaded_ext = NULL, *last_loaded_name = NULL;
+diff --git a/platforms/w32/assets/assets.cpp b/platforms/w32/assets/assets.cpp
+index 29a42e8..a083a45 100644
+--- a/platforms/w32/assets/assets.cpp
++++ b/platforms/w32/assets/assets.cpp
+@@ -12,6 +12,7 @@
+ #include "util/util.h"
+ 
+ #include <stdio.h>
++#include <stdint.h>
+ 
+ #include <map>
+ #include <mutex>
+@@ -60,12 +61,38 @@ static void hook_load(try_open_t orig, subhook::Hook& hook, void* this_, void* a
+ 		hook_load((try_open_t)try_open_functions.at(id), hook_##id, this_, archive, type, name, u1, u2);           \
+ 	}
+ 
+-// Four hooks for the other try_open functions: property_match_resolver, language_resolver, english_resolver and
+-// funcptr_resolver
++// Resolver hooks: property_match_resolver, language_resolver, english_resolver, funcptr_resolver and
++// an additional legacy entry point observed in U30.3.
+ DECLARE_PASSTHROUGH_ARRAY(0)
+ DECLARE_PASSTHROUGH_ARRAY(1)
+ DECLARE_PASSTHROUGH_ARRAY(2)
+ DECLARE_PASSTHROUGH_ARRAY(3)
++DECLARE_PASSTHROUGH_ARRAY(4)
++DECLARE_PASSTHROUGH_ARRAY(5)
++
++static bool missingArchiveCtorWarningShown = false;
++
++static bool construct_custom_archive(void* archive, const std::string& name, BLTAbstractDataStore* datastore,
++                                     int64_t pos, int64_t len)
++{
++    PDString pd_name(name);
++    if (Archive_ctor_legacy)
++    {
++        if (pos < 0 || len < 0 || (uint64_t)pos > UINT32_MAX || (uint64_t)len > UINT32_MAX)
++        {
++            PD2HOOK_LOG_WARN("Custom asset exceeds the legacy 32-bit Archive range; keeping the original asset");
++            return false;
++        }
++        Archive_ctor_legacy(archive, &pd_name, datastore, (uint32_t)pos, (uint32_t)len, false, 0);
++        return true;
++    }
++    if (Archive_ctor)
++    {
++        Archive_ctor(archive, &pd_name, datastore, pos, len, false, 0);
++        return true;
++    }
++    return false;
++}
+ 
+ static void hook_load(try_open_t orig, subhook::Hook& hook, void* this_, void* archive, blt::idstring type,
+                       blt::idstring name, int u1, int u2)
+@@ -78,11 +105,12 @@ static void hook_load(try_open_t orig, subhook::Hook& hook, void* this_, void* a
+ 
+ 	// If we do need to load a custom asset as a result of that, do so now
+ 	// That just means making our own version of of the archive
+-	if (found)
+-	{
+-		PDString pd_name(ds_name);
+-		Archive_ctor(archive, &pd_name, datastore, pos, len, false, 0);
++	if (found && construct_custom_archive(archive, ds_name, datastore, pos, len))
+ 		return;
++	if (found && !Archive_ctor && !Archive_ctor_legacy && !missingArchiveCtorWarningShown)
++	{
++		missingArchiveCtorWarningShown = true;
++		PD2HOOK_LOG_WARN("Custom assets were found, but this game version has no validated Archive constructor signature; using the original asset");
+ 	}
+ 
+ 	subhook::ScopedHookRemove scoped_remove(&hook);
+@@ -93,13 +121,13 @@ static void hook_load(try_open_t orig, subhook::Hook& hook, void* this_, void* a
+ 	bool probably_not_loaded_flag = *(bool*)((char*)archive + 0x30);
+ 	if (probably_not_loaded_flag)
+ 	{
+-		if (hook_asset_load(blt::idfile(name, type), &datastore, &pos, &len, ds_name, true))
++		if ((Archive_ctor || Archive_ctor_legacy) &&
++		    hook_asset_load(blt::idfile(name, type), &datastore, &pos, &len, ds_name, true))
+ 		{
+-			// Note the deadbeef is for the stack padding argument - see the comment on this signature's declaration
+-			// for more information.
+-			PDString pd_name(ds_name);
+-			Archive_ctor(archive, &pd_name, datastore, pos, len, false, 0);
+-			return;
++			// Both constructor ABIs are dispatched explicitly; the old one uses
++			// 32-bit offsets and must never receive the modern 64-bit argument list.
++			if (construct_custom_archive(archive, ds_name, datastore, pos, len))
++				return;
+ 		}
+ 	}
+ }
+@@ -187,9 +215,13 @@ void blt::win32::InitAssets()
+ 		SETUP_PASSTHROUGH_ARRAY(2);
+ 	if (try_open_functions.size() > 3)
+ 		SETUP_PASSTHROUGH_ARRAY(3);
++	if (try_open_functions.size() > 4)
++		SETUP_PASSTHROUGH_ARRAY(4);
++	if (try_open_functions.size() > 5)
++		SETUP_PASSTHROUGH_ARRAY(5);
+ 
+-	WwDevice_loadBankIdstringDetour.Install(sound_WwDevice_load_bank_idstring, GetAddressOfClassFunction(&sound_WwDevice::load_bank_idstring_new));
+-	WwDevice_idToEntryDetour.Install(sound_WwDevice_id_to_entry, GetAddressOfClassFunction(&sound_WwDevice::id_to_entry_new));
++	if (sound_WwDevice_load_bank_idstring) WwDevice_loadBankIdstringDetour.Install(sound_WwDevice_load_bank_idstring, GetAddressOfClassFunction(&sound_WwDevice::load_bank_idstring_new));
++	if (sound_WwDevice_id_to_entry) WwDevice_idToEntryDetour.Install(sound_WwDevice_id_to_entry, GetAddressOfClassFunction(&sound_WwDevice::id_to_entry_new));
+ }
+ 
+ void blt::platform::win32::wwise::RegisterCustomSoundbank(const char* dbPath)
+diff --git a/platforms/w32/loader/wsock.cpp b/platforms/w32/loader/wsock.cpp
+index a1f2942..c8e1571 100644
+--- a/platforms/w32/loader/wsock.cpp
++++ b/platforms/w32/loader/wsock.cpp
+@@ -4,9 +4,59 @@
+ #include "InitState.h"
+ #include "util/util.h"
+ #include <windows.h>
++#include <psapi.h>
++#include "../signatures/profile_detector.hpp"
++#include <cstdio>
+ 
+ #include <memory>
+ 
++namespace {
++diesel2::Profile current_profile()
++{
++    MODULEINFO info{};
++    HMODULE exe = GetModuleHandleW(nullptr);
++    if (!exe || !GetModuleInformation(GetCurrentProcess(), exe, &info, sizeof(info)))
++        return diesel2::Profile::Unknown;
++    auto base = static_cast<const uint8_t*>(info.lpBaseOfDll);
++    const size_t size = info.SizeOfImage;
++    if (size < sizeof(IMAGE_DOS_HEADER)) return diesel2::Profile::Unknown;
++    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
++    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0 ||
++        size_t(dos->e_lfanew) > size - sizeof(IMAGE_DOS_HEADER) ||
++        sizeof(IMAGE_NT_HEADERS32) > size - size_t(dos->e_lfanew))
++        return diesel2::Profile::Unknown;
++    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(base + dos->e_lfanew);
++    if (nt->Signature != IMAGE_NT_SIGNATURE ||
++        nt->FileHeader.Machine != IMAGE_FILE_MACHINE_I386 ||
++        nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC ||
++        nt->OptionalHeader.SizeOfImage > size)
++        return diesel2::Profile::Unknown;
++    const auto* sec = IMAGE_FIRST_SECTION(nt);
++    const size_t offset = reinterpret_cast<const uint8_t*>(sec) - base;
++    if (offset > size || nt->FileHeader.NumberOfSections > (size-offset)/sizeof(IMAGE_SECTION_HEADER))
++        return diesel2::Profile::Unknown;
++    std::vector<diesel2::ExecSection> sections;
++    for (unsigned i=0; i<nt->FileHeader.NumberOfSections; ++i) {
++        if (!(sec[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
++        const size_t rva = sec[i].VirtualAddress;
++        const size_t span = sec[i].Misc.VirtualSize;
++        if (rva > size || span > size-rva) return diesel2::Profile::Unknown;
++        if (span) sections.push_back({base+rva, span});
++    }
++    return diesel2::DetectProfile(sections);
++}
++void report_profile(const char* message)
++{
++    OutputDebugStringA(message);
++    FILE* file = nullptr;
++    if (fopen_s(&file, "native-x86-profile.log", "a") == 0 && file) {
++        std::fputs(message, file);
++        std::fputc('\n', file);
++        std::fclose(file);
++    }
++}
++}
++
+ #pragma pack(1)
+ 
+ #pragma region ALLFUNC(FUNC)
+@@ -109,13 +159,14 @@ namespace pd2hook
+ 		{
+ 			HINSTANCE hLThis = nullptr;
+ 			HMODULE hL = nullptr;
++			bool started = false;
+ 		};
+ 
+ 		struct DllStateDestroyer
+ 		{
+ 			void operator()(DllState* state)
+ 			{
+-				DestroyStates();
++				if (state && state->started) DestroyStates();
+ 
+ 				if (state && state->hL)
+ 				{
+@@ -162,7 +213,24 @@ BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID)
+ 			return 1;
+ 		}
+ 
+-		InitiateStates();
++        const auto profile = current_profile();
++        switch (profile) {
++        case diesel2::Profile::LuaJitCdecl:
++            report_profile("Native-x86: LuaJIT cdecl; attempting guarded SuperBLT initialization.");
++            State->started = InitiateStates();
++            report_profile(State->started ? "Native-x86: initialization completed." :
++                                            "Native-x86: signatures incomplete; proxy only.");
++            break;
++        case diesel2::Profile::Lua51Cdecl:
++            report_profile("Native-x86: Lua 5.1 cdecl recognized; adapter pending, proxy only.");
++            break;
++        case diesel2::Profile::Lua51Fastcall:
++            report_profile("Native-x86: Lua 5.1 fastcall recognized; adapter pending, proxy only.");
++            break;
++        default:
++            report_profile("Native-x86: unknown or ambiguous ABI; proxy only.");
++            break;
++        }
+ 	}
+ 	if (reason == DLL_PROCESS_DETACH)
+ 	{
+diff --git a/platforms/w32/platform.cpp b/platforms/w32/platform.cpp
+index 79dd122..3f70a1c 100644
+--- a/platforms/w32/platform.cpp
++++ b/platforms/w32/platform.cpp
+@@ -60,21 +60,27 @@ static subhook::Hook applicationUpdateDetour, newStateDetour, luaCloseDetour, no
+ 
+ static void init_idstring_pointers()
+ {
+-	char* tmp;
+-
+ 	if (try_open_functions.empty())
+ 	{
+ 		PD2HOOK_LOG_WARN("Could not init idstring pointers because no asset resolver functions were found.");
+ 		return;
+ 	}
+ 
+-	tmp = (char*)try_open_functions.at(0);
+-	tmp += 0x63;
+-	blt::platform::last_loaded_name = *((blt::idstring**)tmp);
++	for (size_t i = 0; i < try_open_functions.size(); ++i)
++	{
++		void* extensionStorage = nullptr;
++		void* nameStorage = nullptr;
++		if (!FindAssetIdStringStorage(try_open_functions[i], &extensionStorage, &nameStorage))
++			continue;
++
++		blt::platform::last_loaded_ext = (blt::idstring*)extensionStorage;
++		blt::platform::last_loaded_name = (blt::idstring*)nameStorage;
++		PD2HOOK_LOG_LOG(string("Resolved asset IDString globals dynamically: ext=") +
++		                to_string((DWORD)extensionStorage) + ", name=" + to_string((DWORD)nameStorage));
++		return;
++	}
+ 
+-	tmp = (char*)try_open_functions.at(0);
+-	tmp += 0x53;
+-	blt::platform::last_loaded_ext = *((blt::idstring**)tmp);
++	PD2HOOK_LOG_ERROR("Could not resolve the asset IDString globals from any detected resolver function.");
+ }
+ 
+ static int __fastcall luaL_newstate_new(void* thislol, int edx, char no, char freakin, int clue)
+@@ -180,7 +186,7 @@ static void __fastcall edit_node_from_xml_hook(int arg)
+ 
+ //////////// End of XML tweaking stuff
+ 
+-void blt::platform::InitPlatform()
++bool blt::platform::InitPlatform()
+ {
+ 	main_thread_id = std::this_thread::get_id();
+ 
+@@ -204,7 +210,11 @@ void blt::platform::InitPlatform()
+ 		console = new CConsole();
+ #endif
+ 
+-	SignatureSearch::Search();
++    if (!SignatureSearch::Search())
++    {
++        PD2HOOK_LOG_ERROR("Native x86: incomplete or ambiguous signatures; leaving the game unhooked");
++        return false;
++    }
+ 
+ 	applicationUpdateDetour.Install(Application__update, GetAddressOfClassFunction(&Application::update_new));
+ 	newStateDetour.Install(luaL_newstate, luaL_newstate_new);
+@@ -226,6 +236,7 @@ void blt::platform::InitPlatform()
+ 	NtSetInformationThreadHook.Install((void*)NtSetInformationThread, (void*)NtSetInformationThreadFn);
+ 	NtQueryInformationProcessHook.Install((void*)NtQueryInformationProcess, (void*)NtQueryInformationProcessFn);
+ #endif
++	return true;
+ }
+ 
+ void blt::platform::ClosePlatform()
+diff --git a/platforms/w32/signatures/profile_detector.hpp b/platforms/w32/signatures/profile_detector.hpp
+new file mode 100644
+index 0000000..e5552ed
+--- /dev/null
++++ b/platforms/w32/signatures/profile_detector.hpp
+@@ -0,0 +1,64 @@
++#pragma once
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <vector>
++
++namespace diesel2 {
++enum class Profile { Unknown, Lua51Cdecl, Lua51Fastcall, LuaJitCdecl };
++struct ExecSection { const uint8_t* bytes; size_t size; };
++struct Signature { const char* bytes; const char* mask; size_t size; };
++struct Candidate { Profile profile; std::array<Signature,4> signatures; };
++
++// Verified anchor signatures from steam-test1/early-pd2-superblt,
++// the 2016 BLT post-Crimefest compatibility source, and the final x86 SuperBLT source.
++// Never select a profile on one partial match or a game.ver string.
++inline constexpr Candidate candidates[] = {
++  {Profile::Lua51Cdecl, {{
++    {"\x8b\x44\x24\x08\x56\x8b\x74\x24\x08\x8b\x56\x08", "xxxxxxxxxxxx", 12},
++    {"\x8b\x4c\x24\x10\x83\xec\x08\x56\x8b\x74\x24\x10", "xxxxxxxxxxxx", 12},
++    {"\x8b\x44\x24\x0c\x56\x8b\xf1\x85", "xxxxxxxx", 8},
++    {"\x8b\x44\x24\x08\x56\x50\x8b\xf1\x8b", "xxxxxxxxx", 9},
++  }}},
++  {Profile::Lua51Fastcall, {{
++    {"\x55\x8b\xec\x83\xe4\xf8\x56\x8b\xf1\xb9\x00\x00\x00\x00\x66\xff\x46\x34", "xxxxxxxxxx????xxxx", 18},
++    {"\x55\x8b\xec\x83\xe4\xf8\x83\xec\x08\x56\x8b\xf2", "xxxxxxxxxxxx", 12},
++    {"\x51\x8b\x44\x24\x10\x53\x56\x57\x8b\xf9\x85\xc0", "xxxxxxxxxxxx", 12},
++    {"\x56\xff\x74\x24\x0c\x8b\xf1\xba\x00\x00\x00\x00\x8b\x0e", "xxxxxxxx????xx", 14},
++  }}},
++  {Profile::LuaJitCdecl, {{
++    {"\x8b\x44\x24\x08\x8b\x54\x24\x04\xff\x44\x24\x0c\x8d\x0c\xc5\x00", "xxxxxxxxxxxxxxxx", 16},
++    {"\x8b\x54\x24\x04\x8b\x4c\x24\x10\x53\x56\x8b\x72\x08\x8a", "xxxxxxxxxxxxxx", 14},
++    {"\x55\x8b\xec\x8b\x45\x10\x56\x8b\xf1\x85\xc0\x75\x08\x50\x68", "xxxxxxxxxxxxxxx", 15},
++    {"\x55\x8b\xec\x6a\x00\x68\x00\x00\x00\x00\x64\xa1\x00\x00\x00\x00\x50\x81\xec\x00\x00\x00\x00\xa1\x00\x00\x00\x00\x33\xc5\x89\x45\x00\x53\x56\x57\x50\x8d\x45\x00\x64\xa3\x00\x00\x00\x00\x8b\xd9\xa1\x00\x00\x00\x00\xa8", "xxxx?x????xx????xxx????x????xxxx?xxxxxx?xx????xxx????x", 54},
++  }}},
++};
++inline bool Unique(const std::vector<ExecSection>& sections, const Signature& sig) {
++    unsigned matches = 0;
++    for (const auto& section : sections) {
++        if (!section.bytes || section.size < sig.size) continue;
++        for (size_t i = 0; i <= section.size - sig.size; ++i) {
++            size_t j = 0;
++            for (; j < sig.size; ++j) {
++                if (sig.mask[j] != '?' &&
++                    section.bytes[i+j] != static_cast<uint8_t>(sig.bytes[j])) break;
++            }
++            if (j == sig.size && ++matches > 1) return false;
++        }
++    }
++    return matches == 1;
++}
++inline Profile DetectProfile(const std::vector<ExecSection>& sections) {
++    Profile result = Profile::Unknown;
++    for (const auto& c : candidates) {
++        bool match = true;
++        for (const auto& s : c.signatures) {
++            if (!Unique(sections, s)) { match = false; break; }
++        }
++        if (!match) continue;
++        if (result != Profile::Unknown) return Profile::Unknown;
++        result = c.profile;
++    }
++    return result;
++}
++}
+diff --git a/platforms/w32/signatures/sigdef.h b/platforms/w32/signatures/sigdef.h
+index 097a2e0..0f55b58 100644
+--- a/platforms/w32/signatures/sigdef.h
++++ b/platforms/w32/signatures/sigdef.h
+@@ -162,6 +162,15 @@ CREATE_CALLABLE_CLASS_SIGNATURE(SignatureVR_Both, sound_WwDevice_id_to_entry, id
+ // all the calls to it in-game I saw subtracted eight from ESP before pushing their arguments. I
+ // don't know *why* it would be doing this, but here's an easy way to compensate for it:
+ CREATE_CALLABLE_CLASS_SIGNATURE(SignatureVR_Both, Archive_ctor, void, "\xE8\x00\x00\x00\x00\x8B\x45\x10\x89\x46\x18\x8B\x45\x14\x89\x46\x1C\x8B\x45\x18\x89\x46\x20\x8B\x45\x1C", "x????xxxxxxxxxxxxxxxxxxxxx", -65, void* name_stdstr, void* datastore, int64_t pos, int64_t size, bool ukn_prob_compression, uint64_t stack_pad);
++// U0-U69 use the older 32-bit position/size ABI and pop 0x1c bytes.
++// Keep it separate from the 64-bit Archive constructor pointer above.
++#ifdef SIG_INCLUDE_MAIN
++typedef void(__thiscall *Archive_ctor_legacy_ptr)(void*, void*, void*, uint32_t, uint32_t, bool, uint64_t);
++Archive_ctor_legacy_ptr Archive_ctor_legacy = NULL;
++#else
++typedef void(__thiscall *Archive_ctor_legacy_ptr)(void*, void*, void*, uint32_t, uint32_t, bool, uint64_t);
++extern Archive_ctor_legacy_ptr Archive_ctor_legacy;
++#endif
+ 
+ // Some internal LuaJIT bits and pieces we can use to implement LuaJIT methods inlined by the compiler
+ CREATE_LUAJIT_CALLABLE_SIGNATURE(lj_cf_rawset, int, "\x56\x8B\x74\x24\x08\x8B\x46\x10\x8B\x4E\x14\x3B\xC1\x0F\x83\x85\x00\x00\x00\x83\x78\x04\xF4\x75\x7F\x8D\x50\x08\x3B\xD1\x73\x5E", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", 0, lua_State*)
+diff --git a/platforms/w32/signatures/signatures.cpp b/platforms/w32/signatures/signatures.cpp
+index f5a5dc6..54207fc 100644
+--- a/platforms/w32/signatures/signatures.cpp
++++ b/platforms/w32/signatures/signatures.cpp
+@@ -5,7 +5,9 @@
+ // clang-format on
+ 
+ #include "subhook.h"
++#include <algorithm>
+ #include <fstream>
++#include <cstring>
+ #include <iostream>
+ #include <map>
+ #include <tlhelp32.h>
+@@ -139,7 +141,7 @@ class SignatureCacheDB
+ 	const string filename;
+ 	std::map<string, DWORD> locations;
+ 
+-	static const uint32_t CACHEDB_REVISION = 1;
++	static const uint32_t CACHEDB_REVISION = 4;
+ 	static const uint32_t BUFF_LEN = 1024;
+ };
+ 
+@@ -159,7 +161,7 @@ static bool CheckSignature(const char* pattern, DWORD patternLength, const char*
+ 	bool found = true;
+ 	for (DWORD j = 0; j < patternLength; j++)
+ 	{
+-		found &= mask[j] == '?' || pattern[j] == *(char*)(base + i + j);
++		if (mask[j] != '?' && pattern[j] != *(char*)(base + i + j)) return false;
+ 	}
+ 	if (found)
+ 	{
+@@ -171,139 +173,687 @@ static bool CheckSignature(const char* pattern, DWORD patternLength, const char*
+ 	return false;
+ }
+ 
+-DWORD FindPattern(char* module, const char* funcname, const char* pattern, const char* mask, DWORD hint,
+-                  bool* hintCorrect, DWORD* hintOut)
++// Parse the main executable as a 32-bit PE image. Asset signatures must be
++// searched only in executable sections, never in data/resources.
++static bool GetPE32Headers(DWORD base, DWORD imageSize, IMAGE_NT_HEADERS** headers)
+ {
+-	*hintOut = NULL;
+-
+-	MODULEINFO mInfo = GetModuleInfo(module);
+-	DWORD base = (DWORD)mInfo.lpBaseOfDll;
+-	DWORD size = (DWORD)mInfo.SizeOfImage;
+-	DWORD patternLength = (DWORD)strlen(mask);
++	if (!base || !headers || imageSize < sizeof(IMAGE_DOS_HEADER))
++		return false;
++	IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)base;
++	if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0)
++		return false;
++	DWORD ntOffset = (DWORD)dos->e_lfanew;
++	if (ntOffset > imageSize || sizeof(IMAGE_NT_HEADERS) > imageSize - ntOffset)
++		return false;
++	IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(base + ntOffset);
++	if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC)
++		return false;
++	if (nt->OptionalHeader.SizeOfImage == 0 || nt->OptionalHeader.SizeOfImage > imageSize)
++		return false;
++	const auto* first = IMAGE_FIRST_SECTION(nt);
++    const size_t sectionOffset = reinterpret_cast<const uint8_t*>(first) - reinterpret_cast<const uint8_t*>(base);
++    if (sectionOffset > imageSize || nt->FileHeader.NumberOfSections >
++        (imageSize - sectionOffset) / sizeof(IMAGE_SECTION_HEADER))
++        return false;
++    *headers = nt;
++	return true;
++}
+ 
+-	if (hint >= 0 && hint < size - patternLength)
+-	{
+-		DWORD result;
+-		*hintCorrect = CheckSignature(pattern, patternLength, mask, base, size, hint, &result);
+-		if (*hintCorrect)
+-			return result;
+-	}
+-	else
++static bool IsExecutableRvaRange(IMAGE_NT_HEADERS* nt, DWORD rva, DWORD length)
++{
++	if (!nt || length == 0 || rva >= nt->OptionalHeader.SizeOfImage ||
++	    length > nt->OptionalHeader.SizeOfImage - rva)
++		return false;
++	IMAGE_SECTION_HEADER* sections = IMAGE_FIRST_SECTION(nt);
++	for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i)
+ 	{
+-		*hintCorrect = false;
++		const IMAGE_SECTION_HEADER& section = sections[i];
++		if (!(section.Characteristics & IMAGE_SCN_MEM_EXECUTE))
++			continue;
++		DWORD sectionSize = section.Misc.VirtualSize > section.SizeOfRawData
++		                        ? section.Misc.VirtualSize
++		                        : section.SizeOfRawData;
++		if (rva >= section.VirtualAddress && rva - section.VirtualAddress <= sectionSize &&
++		    length <= sectionSize - (rva - section.VirtualAddress))
++			return true;
+ 	}
++	return false;
++}
+ 
+-	for (DWORD i = 0; i < size - patternLength; i++)
++static void CollectPatternMatchesInExecutableSections(IMAGE_NT_HEADERS* nt, DWORD base, const char* pattern,
++                                                       const char* mask, std::vector<DWORD>& matches)
++{
++	matches.clear();
++	if (!nt || !pattern || !mask)
++		return;
++	DWORD patternLength = (DWORD)strlen(mask);
++	if (patternLength == 0)
++		return;
++	IMAGE_SECTION_HEADER* sections = IMAGE_FIRST_SECTION(nt);
++	DWORD imageSize = nt->OptionalHeader.SizeOfImage;
++	for (WORD sectionIndex = 0; sectionIndex < nt->FileHeader.NumberOfSections; ++sectionIndex)
+ 	{
+-		DWORD result;
+-		bool correct = CheckSignature(pattern, patternLength, mask, base, size, i, &result);
+-		if (correct)
++		const IMAGE_SECTION_HEADER& section = sections[sectionIndex];
++		if (!(section.Characteristics & IMAGE_SCN_MEM_EXECUTE))
++			continue;
++		DWORD sectionRva = section.VirtualAddress;
++		if (sectionRva >= imageSize)
++			continue;
++		DWORD sectionSize = section.Misc.VirtualSize > section.SizeOfRawData
++		                        ? section.Misc.VirtualSize
++		                        : section.SizeOfRawData;
++		if (sectionSize > imageSize - sectionRva)
++			sectionSize = imageSize - sectionRva;
++		if (patternLength > sectionSize)
++			continue;
++		for (DWORD offset = 0; offset <= sectionSize - patternLength; ++offset)
+ 		{
+-#ifdef CHECK_DUPLICATE_SIGNATURES
+-			// Sigdup checking
+-			for (DWORD ci = i + 1; ci < size - patternLength; ci++)
+-			{
+-				DWORD addr;
+-				bool correct = CheckSignature(pattern, patternLength, mask, base, size, ci, &addr);
+-				if (correct)
+-				{
+-					string err = string("Found duplicate signature for ") + string(funcname) + string(" at ") +
+-					             to_string(result) + string(",") + to_string(addr);
+-					PD2HOOK_LOG_WARN(err);
+-					hintOut = NULL; // Don't cache sigs with errors
+-				}
+-			}
+-#endif
+-
+-			if (hintOut)
+-				*hintOut = i;
+-			return result;
++			DWORD ignored = 0;
++			if (CheckSignature(pattern, patternLength, mask, base, imageSize, sectionRva + offset, &ignored))
++				matches.push_back(sectionRva + offset);
+ 		}
+ 	}
+-	PD2HOOK_LOG_WARN(string("Failed to locate function ") + string(funcname));
+-	return NULL;
+ }
+ 
+-static void FindAssetLoadSignatures(const char* module, SignatureCacheDB& cache, int* cache_misses)
++// Shared helper used by runtime initialization and by the generic resolver scanner.
++static bool FindAssetIdStringStorageInImage(DWORD imageBase, IMAGE_NT_HEADERS* nt, DWORD resolverRva,
++                                            void** extensionStorage, void** nameStorage);
++static bool HasExpectedResolverReturn(IMAGE_NT_HEADERS* nt, DWORD imageBase, DWORD resolverRva);
++
++DWORD FindPattern(char* module, const char* funcname, const char* pattern, const char* mask, DWORD hint,
++                  bool* hintCorrect, DWORD* hintOut)
+ {
+-	*cache_misses = 0;
++    *hintCorrect = false;
++    *hintOut = 0;
++    MODULEINFO info = GetModuleInfo(module);
++    DWORD base = (DWORD)info.lpBaseOfDll;
++    IMAGE_NT_HEADERS* nt = nullptr;
++    if (!GetPE32Headers(base, (DWORD)info.SizeOfImage, &nt))
++        return 0;
++    std::vector<DWORD> matches;
++    CollectPatternMatchesInExecutableSections(nt, base, pattern, mask, matches);
++    if (matches.size() != 1)
++    {
++        PD2HOOK_LOG_WARN(string("Rejected non-unique signature for ") + funcname +
++                         " (matches=" + to_string(matches.size()) + ")");
++        return 0;
++    }
++    *hintOut = matches.front();
++    *hintCorrect = hint == *hintOut;
++    return base + *hintOut;
++}
+ 
+-	// Kinda hacky: look for the four different resolver functions
+-	// These are all identical bar calling a different function one time, which we have to mask off
+-	// to avoid breaking when an update comes out. Since we treat them all the same anyway - we hook them
+-	// and run the same custom asset loading code - we don't really care which one is which, we just need
+-	// all of them.
+-	const char* pattern =
++struct AssetLoadSignaturePattern
++{
++	const char* name;
++	const char* pattern;
++	const char* mask;
++};
++
++// These patterns were validated against the supplied PAYDAY 2 x86 executables.
++// Keep the families separate: combining hits from different families can hook
++// unrelated routines in builds where compiler output changed.
++static const AssetLoadSignaturePattern asset_load_patterns[] = {
++	{
++		"legacy_u0_u37",
++		"\x6A\x00\x68????\x64\xA1\x00\x00\x00\x00\x50\x64\x89\x25\x00\x00\x00\x00\x83\xEC?\x8B\x44\x24?\x8B\x54\x24?\x53\x56\x8B\xF1",
++		"x?x????xx????xxxx????xx?xxx?xxx?xxxx",
++	},
++	{
++		"legacy_u42_u69",
++		"\x6A\x00\x68????\x64\xA1\x00\x00\x00\x00\x50\x64\x89\x25\x00\x00\x00\x00\x83\xEC?\x8B\x84\x24????\x8B\x94\x24????\x53\x56\x57\x8B\xF9\x8B\x8C\x24????\x89\x0D",
++		"x?x????xx????xxxx????xx?xxx????xxx????xxxxxxxx????xx",
++	},
++	{
++		"legacy_u70_u78",
++		"\x6A\x00\x68????\x64\xA1\x00\x00\x00\x00\x50\x64\x89\x25\x00\x00\x00\x00\x81\xEC????\x8B\x84\x24????\x8B\x94\x24????\x53\x56\x57\x8B\xF9\x8B\x8C\x24????\x89\x0D",
++		"x?x????xx????xxxx????xx????xxx????xxx????xxxxxxxx????xx",
++	},
++	{
++		"u79_resolver",
++		"\x6A\xFF\x68????\x64\xA1????\x50\x64\x89\x25????\x81\xEC????\x8B\x84\x24????"
++		"????????????????????????"
++		"????????????????????????"
++		"????????????????????????"
++		"\x83\x7E\x44\x00",
++		"xx" "x????" "xx????" "x" "xxx????" "xx????" "xxx????"
++		"????????????????????????"
++		"????????????????????????"
++		"????????????????????????"
++		"xxxx",
++	},
++	{
++		"u109_u152_resolver",
++		"\x6A\xFF\x68????\x64\xA1????\x50\x64\x89\x25????\x81\xEC????\x8B\x84\x24????"
++		"????????????????????????"
++		"????????????????????????"
++		"????????????????????????"
++		"\x83\xBF\x80\x00\x00\x00\x00",
++		"xx" "x????" "xx????" "x" "xxx????" "xx????" "xxx????"
++		"????????????????????????"
++		"????????????????????????"
++		"????????????????????????"
++		"xxxxxxx",
++	},
++	{
++		"u237_u246_resolver",
+ 		"\x55\x8B\xEC\x6A\xFF\x68????\x64\xA1\x00\x00\x00\x00\x50\x81\xEC\x5C\x01\x00\x00"
+ 		"\xA1????\x33\xC5\x89\x45\xF0\x53\x56\x57\x50\x8D\x45\xF4\x64\xA3\x00\x00\x00\x00\x8B\xD9\x8B\x45\x1C"
+-		"?????????????????????????????????????????????????????????????????????????" // Padding required to avoid another
+-	                                                                                // function
+-		"\x83\xBB\xAC";
+-	const char* mask = "xxxxxx????xxxxxxxxxxxxxx????xxxxxxxxxxxxxxxxxxxxxxx"
+-					   "?????????????????????????????????????????????????????????????????????????"
+-					   "xxx";
+-
+-	// There should be four copies of this function
+-	int target_count = 4;
+-
+-	MODULEINFO mInfo = GetModuleInfo(module);
+-	DWORD base = (DWORD)mInfo.lpBaseOfDll;
+-	DWORD size = (DWORD)mInfo.SizeOfImage;
+-	DWORD patternLength = (DWORD)strlen(mask);
++		"????????????????????????"
++		"????????????????????????"
++		"????????????????????????"
++		"?"
++		"\x83\xBB\xAC",
++		"xxxxxx????xxxxxxxxxxxxxx????xxxxxxxxxxxxxxxxxxxxxxx"
++		"????????????????????????"
++		"????????????????????????"
++		"????????????????????????"
++		"?"
++		"xxx",
++	},
++};
+ 
+-	std::vector<void*>& results = try_open_functions;
++static const char generic_asset_resolver_pattern[] =
++    "\x6A\x00\x68????\x64\xA1\x00\x00\x00\x00\x50\x64\x89\x25\x00\x00\x00\x00";
++static const char generic_asset_resolver_mask[] = "x?x????xx????xxxx????";
+ 
+-	// Implement caching - if all the signatures are at the same place, assume it's still working
+-	int cache_count = cache.GetAddress("asset_load_signatures_count");
+-	if (cache_count == target_count)
+-	{
+-		for (int i = 0; i < cache_count; i++)
+-		{
+-			DWORD target = cache.GetAddress("asset_load_signatures_id_" + to_string(i));
++static bool ValidateCachedGenericResolverGroup(IMAGE_NT_HEADERS* nt, DWORD base, DWORD size,
++                                               const std::vector<DWORD>& rvas)
++{
++    if (!nt || rvas.size() < 4 || rvas.size() > 6)
++        return false;
++    void* expectedExtension = nullptr;
++    void* expectedName = nullptr;
++    DWORD patternLength = (DWORD)strlen(generic_asset_resolver_mask);
++    for (DWORD rva : rvas)
++    {
++        if (!IsExecutableRvaRange(nt, rva, patternLength) || !HasExpectedResolverReturn(nt, base, rva))
++            return false;
++        DWORD ignored = 0;
++        if (!CheckSignature(generic_asset_resolver_pattern, patternLength, generic_asset_resolver_mask,
++                            base, size, rva, &ignored))
++            return false;
++        void* extensionStorage = nullptr;
++        void* nameStorage = nullptr;
++        if (!FindAssetIdStringStorageInImage(base, nt, rva, &extensionStorage, &nameStorage))
++            return false;
++        if (!expectedExtension)
++        {
++            expectedExtension = extensionStorage;
++            expectedName = nameStorage;
++        }
++        else if (expectedExtension != extensionStorage || expectedName != nameStorage)
++        {
++            return false;
++        }
++    }
++    return true;
++}
+ 
+-			// Make sure this signature is in-bounds
+-			if (target >= size - patternLength)
+-				goto cache_fail;
++static bool FindGenericAssetResolverGroup(IMAGE_NT_HEADERS* nt, DWORD base, std::vector<DWORD>& selectedRvas)
++{
++    selectedRvas.clear();
++    if (!nt)
++        return false;
++
++    std::vector<DWORD> candidates;
++    CollectPatternMatchesInExecutableSections(nt, base, generic_asset_resolver_pattern,
++                                               generic_asset_resolver_mask, candidates);
++
++    // The prologue is intentionally broad. A candidate is accepted only if it:
++    //  - has the resolver's expected callee-cleanup return (ret 0x1c), and
++    //  - writes all four consecutive IDString DWORDs in the same writable block.
++    // Real resolver entry points in the supplied U0-U152 binaries form a group
++    // of five, or six in U37.1/U69. The unrelated prologues do not share that block.
++    std::map<DWORD, std::vector<DWORD>> groups;
++    for (DWORD rva : candidates)
++    {
++        if (!HasExpectedResolverReturn(nt, base, rva))
++            continue;
++        void* extensionStorage = nullptr;
++        void* nameStorage = nullptr;
++        if (!FindAssetIdStringStorageInImage(base, nt, rva, &extensionStorage, &nameStorage))
++            continue;
++        DWORD extensionRva = (DWORD)extensionStorage - base;
++        DWORD nameRva = (DWORD)nameStorage - base;
++        if (nameRva != extensionRva + 8)
++            continue;
++        groups[extensionRva].push_back(rva);
++    }
++
++    DWORD winningBlock = 0;
++    size_t winningCount = 0;
++    size_t qualifyingGroups = 0;
++    for (auto& group : groups)
++    {
++        std::vector<DWORD>& rvas = group.second;
++        std::sort(rvas.begin(), rvas.end());
++        rvas.erase(std::unique(rvas.begin(), rvas.end()), rvas.end());
++        if (rvas.size() >= 4 && rvas.size() <= 6)
++        {
++            ++qualifyingGroups;
++            winningBlock = group.first;
++            winningCount = rvas.size();
++        }
++    }
++
++    if (qualifyingGroups != 1 || winningCount < 4 || winningCount > 6)
++        return false;
++
++    selectedRvas = groups[winningBlock];
++    std::sort(selectedRvas.begin(), selectedRvas.end());
++    selectedRvas.erase(std::unique(selectedRvas.begin(), selectedRvas.end()), selectedRvas.end());
++    return selectedRvas.size() >= 4 && selectedRvas.size() <= 6;
++}
+ 
+-			DWORD result;
+-			bool correct = CheckSignature(pattern, patternLength, mask, base, size, target, &result);
+-			if (!correct)
+-				goto cache_fail;
+-			results.push_back((void*)result);
+-		}
+-		return;
++static void FindAssetLoadSignatures(const char* module, SignatureCacheDB& cache, int* cache_misses)
++{
++    *cache_misses = 0;
++    std::vector<void*>& results = try_open_functions;
++    results.clear();
++
++    MODULEINFO mInfo = GetModuleInfo(module);
++    if (!mInfo.lpBaseOfDll || mInfo.SizeOfImage == 0)
++    {
++        PD2HOOK_LOG_ERROR("Could not inspect the game image for asset resolver signatures");
++        return;
++    }
++
++    DWORD base = (DWORD)mInfo.lpBaseOfDll;
++    DWORD size = (DWORD)mInfo.SizeOfImage;
++    IMAGE_NT_HEADERS* nt = nullptr;
++    if (!GetPE32Headers(base, size, &nt))
++    {
++        PD2HOOK_LOG_ERROR("Could not parse the game as a 32-bit PE image");
++        return;
++    }
++
++    const int patternCount = (int)(sizeof(asset_load_patterns) / sizeof(asset_load_patterns[0]));
++    const int genericFamily = patternCount;
++    int cached_family = (int)cache.GetAddress("asset_load_signature_family");
++    int cached_count = (int)cache.GetAddress("asset_load_signatures_count");
++
++    // Revision 3 supports a validated generic family with up to six resolvers.
++    if (cached_family == genericFamily && cached_count >= 4 && cached_count <= 6)
++    {
++        std::vector<DWORD> cachedRvas;
++        for (int i = 0; i < cached_count; ++i)
++        {
++            DWORD target = cache.GetAddress("asset_load_signatures_id_" + to_string(i));
++            if (target == (DWORD)-1)
++                break;
++            cachedRvas.push_back(target);
++        }
++        if ((int)cachedRvas.size() == cached_count &&
++            ValidateCachedGenericResolverGroup(nt, base, size, cachedRvas))
++        {
++            for (DWORD rva : cachedRvas)
++                results.push_back((void*)(base + rva));
++            PD2HOOK_LOG_LOG(string("Using cached generic asset resolver group (") +
++                            to_string(results.size()) + " functions)");
++            return;
++        }
++    }
++    else if (cached_family >= 0 && cached_family < patternCount && cached_count > 0 && cached_count <= 5)
++    {
++        const AssetLoadSignaturePattern& family = asset_load_patterns[cached_family];
++        DWORD patternLength = (DWORD)strlen(family.mask);
++        bool cache_valid = true;
++        std::vector<DWORD> cachedRvas;
++        for (int i = 0; i < cached_count; ++i)
++        {
++            DWORD target = cache.GetAddress("asset_load_signatures_id_" + to_string(i));
++            if (target == (DWORD)-1 || !IsExecutableRvaRange(nt, target, patternLength))
++            {
++                cache_valid = false;
++                break;
++            }
++            DWORD result = 0;
++            if (!CheckSignature(family.pattern, patternLength, family.mask, base, size, target, &result))
++            {
++                cache_valid = false;
++                break;
++            }
++            cachedRvas.push_back(target);
++        }
++        if (cache_valid && (int)cachedRvas.size() == cached_count)
++        {
++            for (DWORD rva : cachedRvas)
++                results.push_back((void*)(base + rva));
++            PD2HOOK_LOG_LOG(string("Using cached asset resolver family ") + family.name + " (" +
++                            to_string(results.size()) + " functions)");
++            return;
++        }
++    }
++
++    (*cache_misses)++;
++    std::vector<DWORD> bestRvas;
++    int bestFamily = -1;
++    bool genericFound = FindGenericAssetResolverGroup(nt, base, bestRvas);
++
++    if (genericFound)
++    {
++        PD2HOOK_LOG_LOG(string("Found a coherent generic asset resolver group with ") +
++                        to_string(bestRvas.size()) + " functions");
++    }
++    else
++    {
++        // Fall back to exact signatures for newer builds whose resolver
++        // prologue and IDString publication strategy changed (U237/U246.1).
++        for (int familyIndex = 0; familyIndex < patternCount; ++familyIndex)
++        {
++            const AssetLoadSignaturePattern& family = asset_load_patterns[familyIndex];
++            DWORD patternLength = (DWORD)strlen(family.mask);
++            if (patternLength == 0 || patternLength >= size)
++                continue;
++
++            std::vector<DWORD> familyRvas;
++            CollectPatternMatchesInExecutableSections(nt, base, family.pattern, family.mask, familyRvas);
++            if (familyRvas.size() > bestRvas.size())
++            {
++                bestFamily = familyIndex;
++                bestRvas.swap(familyRvas);
++            }
++        }
++    }
++
++    if (bestRvas.empty() || (!genericFound && bestFamily < 0))
++    {
++        PD2HOOK_LOG_WARN("Could not locate any known asset resolver function for this game version");
++        cache.UpdateAddress("asset_load_signature_family", (DWORD)-1);
++        cache.UpdateAddress("asset_load_signatures_count", 0);
++        return;
++    }
++
++    if (!genericFound && bestRvas.size() > 5)
++    {
++        const AssetLoadSignaturePattern& selected = asset_load_patterns[bestFamily];
++        PD2HOOK_LOG_WARN(string("Asset resolver family ") + selected.name +
++                         " produced more than five candidates; refusing ambiguous hooks");
++        cache.UpdateAddress("asset_load_signature_family", (DWORD)-1);
++        cache.UpdateAddress("asset_load_signatures_count", 0);
++        return;
++    }
++
++    cache.UpdateAddress("asset_load_signature_family", (DWORD)(genericFound ? genericFamily : bestFamily));
++    cache.UpdateAddress("asset_load_signatures_count", (DWORD)bestRvas.size());
++    for (size_t i = 0; i < bestRvas.size(); ++i)
++    {
++        DWORD result = base + bestRvas[i];
++        results.push_back((void*)result);
++        cache.UpdateAddress("asset_load_signatures_id_" + to_string(i), bestRvas[i]);
++        PD2HOOK_LOG_LOG(string("Found asset resolver #") + to_string(i + 1) +
++                        (genericFound ? " in generic IDString group at " : " in exact signature family at ") +
++                        to_string(result));
++    }
++
++    if (results.size() < 4)
++        PD2HOOK_LOG_WARN(string("Only ") + to_string(results.size()) +
++                         " asset resolver function(s) were found; this build may have incomplete asset hook coverage");
++    else if (results.size() > 4)
++        PD2HOOK_LOG_WARN(string("Found ") + to_string(results.size()) +
++                         " asset resolver functions; installing all validated candidates");
++}
+ 
+-	cache_fail:
+-		results.clear();
+-	}
++// Finds the four consecutive DWORD stores used to publish the current
++// extension and name IDStrings. Their instruction offsets differ by game
++// generation, so do not depend on fixed +0x53/+0x63 offsets.
++static bool FindAssetIdStringStorageInImage(DWORD imageBase, IMAGE_NT_HEADERS* nt, DWORD resolverRva,
++                                            void** extensionStorage, void** nameStorage)
++{
++    if (!imageBase || !nt || !extensionStorage || !nameStorage)
++        return false;
++    DWORD imageSize = nt->OptionalHeader.SizeOfImage;
++    if (resolverRva >= imageSize)
++        return false;
++
++    IMAGE_SECTION_HEADER* sections = IMAGE_FIRST_SECTION(nt);
++    auto isWritableRange = [&](DWORD address, DWORD length) -> bool {
++        if (address < imageBase || length > imageSize || address - imageBase > imageSize - length)
++            return false;
++        DWORD rva = address - imageBase;
++        for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i)
++        {
++            DWORD start = sections[i].VirtualAddress;
++            DWORD span = sections[i].Misc.VirtualSize > sections[i].SizeOfRawData
++                             ? sections[i].Misc.VirtualSize
++                             : sections[i].SizeOfRawData;
++            if (rva >= start && rva - start < span && length <= span - (rva - start))
++                return (sections[i].Characteristics & IMAGE_SCN_MEM_WRITE) != 0;
++        }
++        return false;
++    };
++
++    DWORD scanLength = 0;
++    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i)
++    {
++        const IMAGE_SECTION_HEADER& codeSection = sections[i];
++        DWORD sectionSize = codeSection.Misc.VirtualSize > codeSection.SizeOfRawData
++                                ? codeSection.Misc.VirtualSize
++                                : codeSection.SizeOfRawData;
++        if ((codeSection.Characteristics & IMAGE_SCN_MEM_EXECUTE) &&
++            resolverRva >= codeSection.VirtualAddress && resolverRva - codeSection.VirtualAddress < sectionSize)
++        {
++            scanLength = std::min<DWORD>(0x140, sectionSize - (resolverRva - codeSection.VirtualAddress));
++            break;
++        }
++    }
++    if (scanLength < 8)
++        return false;
++
++    BYTE* code = (BYTE*)(imageBase + resolverRva);
++    std::vector<DWORD> destinations;
++    for (DWORD i = 0; i + 6 <= scanLength; ++i)
++    {
++        DWORD destination = 0;
++        bool hasAbsoluteDestination = false;
++        if (code[i] == 0xA3)
++        {
++            memcpy(&destination, code + i + 1, sizeof(destination));
++            hasAbsoluteDestination = true;
++        }
++        else if (code[i] == 0x89 && (code[i + 1] & 0xC7) == 0x05)
++        {
++            memcpy(&destination, code + i + 2, sizeof(destination));
++            hasAbsoluteDestination = true;
++        }
++        else if (code[i] == 0xC7 && code[i + 1] == 0x05)
++        {
++            memcpy(&destination, code + i + 2, sizeof(destination));
++            hasAbsoluteDestination = true;
++        }
++
++        if (hasAbsoluteDestination && (destination & 3) == 0 && isWritableRange(destination, 4) &&
++            std::find(destinations.begin(), destinations.end(), destination) == destinations.end())
++            destinations.push_back(destination);
++    }
++
++    std::vector<DWORD> bases;
++    for (DWORD destination : destinations)
++    {
++        for (int back = 0; back <= 12; back += 4)
++        {
++            if (destination < (DWORD)back)
++                continue;
++            DWORD candidate = destination - (DWORD)back;
++            if (!isWritableRange(candidate, 16))
++                continue;
++            bool complete = true;
++            for (DWORD offset = 0; offset < 16; offset += 4)
++            {
++                if (std::find(destinations.begin(), destinations.end(), candidate + offset) == destinations.end())
++                {
++                    complete = false;
++                    break;
++                }
++            }
++            if (complete && std::find(bases.begin(), bases.end(), candidate) == bases.end())
++                bases.push_back(candidate);
++        }
++    }
++
++    if (bases.size() != 1)
++        return false;
++    *extensionStorage = (void*)bases[0];
++    *nameStorage = (void*)(bases[0] + 8);
++    return true;
++}
+ 
+-	// Make sure the cache gets updated afterwards
+-	(*cache_misses)++;
++static bool HasExpectedResolverReturn(IMAGE_NT_HEADERS* nt, DWORD imageBase, DWORD resolverRva)
++{
++    if (!nt)
++        return false;
++    IMAGE_SECTION_HEADER* sections = IMAGE_FIRST_SECTION(nt);
++    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i)
++    {
++        const IMAGE_SECTION_HEADER& section = sections[i];
++        DWORD sectionSize = section.Misc.VirtualSize > section.SizeOfRawData
++                                ? section.Misc.VirtualSize
++                                : section.SizeOfRawData;
++        if (!(section.Characteristics & IMAGE_SCN_MEM_EXECUTE) || resolverRva < section.VirtualAddress ||
++            resolverRva - section.VirtualAddress >= sectionSize)
++            continue;
++        DWORD remaining = sectionSize - (resolverRva - section.VirtualAddress);
++        DWORD scanLength = std::min<DWORD>(0x400, remaining);
++        const BYTE* code = (const BYTE*)(imageBase + resolverRva);
++        for (DWORD offset = 0; offset + 3 <= scanLength; ++offset)
++        {
++            if (code[offset] == 0xC2 && code[offset + 1] == 0x1C && code[offset + 2] == 0x00)
++                return true;
++        }
++        return false;
++    }
++    return false;
++}
+ 
+-	for (DWORD i = 0; i < size - patternLength; i++)
+-	{
+-		DWORD result;
+-		bool correct = CheckSignature(pattern, patternLength, mask, base, size, i, &result);
++bool FindAssetIdStringStorage(void* resolver, void** extensionStorage, void** nameStorage)
++{
++    if (!resolver || !extensionStorage || !nameStorage)
++        return false;
++    HMODULE module = GetModuleHandle(NULL);
++    if (!module)
++        return false;
++    DWORD imageBase = (DWORD)module;
++    MODULEINFO moduleInfo = {0};
++    if (!GetModuleInformation(GetCurrentProcess(), module, &moduleInfo, sizeof(moduleInfo)))
++        return false;
++    IMAGE_NT_HEADERS* nt = nullptr;
++    if (!GetPE32Headers(imageBase, (DWORD)moduleInfo.SizeOfImage, &nt))
++        return false;
++    DWORD resolverAddress = (DWORD)resolver;
++    if (resolverAddress < imageBase)
++        return false;
++    return FindAssetIdStringStorageInImage(imageBase, nt, resolverAddress - imageBase,
++                                           extensionStorage, nameStorage);
++}
+ 
+-		if (!correct)
+-			continue;
++// U70-U78 and U79-U152 keep the 64-bit constructor ABI, but changed the
++// constructor body and Archive layout. These signatures point at function
++// entry and are kept separate from both the U0-U69 and U237+ variants.
++static DWORD FindIntermediateArchiveConstructor(const char* module)
++{
++    static const AssetLoadSignaturePattern patterns[] = {
++        {
++            "u70_u78_archive_ctor",
++            "\x6A\xFF\x68????\x64\xA1\x00\x00\x00\x00\x50\x64\x89\x25\x00\x00\x00\x00"
++            "\x51\x8B\x44\x24\x14\x53\x56\x8B\xF1\x33\xDB\x6A\xFF\x53"
++            "\xC7\x46\x18\x0F\x00\x00\x00\x89\x5E\x14\x50\x89\x74\x24\x14"
++            "\x88\x5E\x04\xE8????\x8B\x44\x24\x2C\x8B\x4C\x24\x24",
++            "xxx????xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx????xxxxxxxx"
++        },
++        {
++            "u79_u152_archive_ctor",
++            "\x6A\xFF\x68????\x64\xA1\x00\x00\x00\x00\x50\x64\x89\x25\x00\x00\x00\x00"
++            "\x51\x56\x8B\xF1\x6A\xFF\x6A\x00\xFF\x74\x24\x20\xC7\x46\x14\x0F\x00\x00\x00"
++            "\xC7\x46\x10\x00\x00\x00\x00\x89\x74\x24\x10\xC6\x06\x00\xE8????"
++            "\x8B\x44\x24\x20\xC7\x44\x24\x10\x00\x00\x00\x00\x89\x46\x18"
++            "\x8B\x44\x24\x24\x89\x46\x1C\x8B\x44\x24\x28\x89\x46\x20",
++            "xxx????xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx????xxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
++        }
++    };
++
++    MODULEINFO mInfo = GetModuleInfo(module);
++    if (!mInfo.lpBaseOfDll || mInfo.SizeOfImage == 0)
++        return 0;
++
++    DWORD base = (DWORD)mInfo.lpBaseOfDll;
++    DWORD size = (DWORD)mInfo.SizeOfImage;
++    IMAGE_NT_HEADERS* nt = nullptr;
++    if (!GetPE32Headers(base, size, &nt))
++        return 0;
++
++    for (const AssetLoadSignaturePattern& pattern : patterns)
++    {
++        std::vector<DWORD> matches;
++        CollectPatternMatchesInExecutableSections(nt, base, pattern.pattern, pattern.mask, matches);
++        if (matches.empty())
++            continue;
++        if (matches.size() != 1)
++        {
++            PD2HOOK_LOG_WARN(string("Archive constructor signature ") + pattern.name +
++                             " is ambiguous (" + to_string(matches.size()) + " matches)");
++            continue;
++        }
++
++        DWORD rva = matches[0];
++        DWORD scanLength = (DWORD)std::min<DWORD>(0x200, size - rva);
++        const BYTE* code = (const BYTE*)(base + rva);
++        bool hasRet24 = false;
++        for (DWORD i = 0; i + 3 <= scanLength; ++i)
++        {
++            if (code[i] == 0xC2 && code[i + 1] == 0x24 && code[i + 2] == 0x00)
++            {
++                hasRet24 = true;
++                break;
++            }
++        }
++        if (!hasRet24)
++        {
++            PD2HOOK_LOG_WARN(string("Archive constructor signature ") + pattern.name +
++                             " matched, but the expected ret 0x24 was not found");
++            continue;
++        }
++
++        DWORD found = base + rva;
++        PD2HOOK_LOG_LOG(string("Found intermediate Archive constructor ") + pattern.name + " at " +
++                        to_string(found));
++        return found;
++    }
++    return 0;
++}
+ 
+-		cache.UpdateAddress("asset_load_signatures_id_" + to_string(results.size()), i);
+-		results.push_back((void*)result);
+-		PD2HOOK_LOG_LOG(string("Found signature #") + to_string(results.size()) + string(" for asset loading at ") +
+-		                to_string((DWORD)result));
+-	}
++// Older PAYDAY 2 builds use a different Archive constructor body. This
++// signature is the constructor entry itself (offset 0), unlike the newer
++// signature in sigdef.h which finds an internal instruction and seeks back.
++static DWORD FindLegacyArchiveConstructor(const char* module)
++{
++	const char* pattern =
++		"\x6A\x00\x68\x00\x00\x00\x00\x64\xA1\x00\x00\x00\x00\x50\x64\x89\x25\x00\x00\x00\x00\x51\x8B\x44\x24\x00\x53\x56\x8B\xF1\x33\xDB\x6A\x00\x53\xC7\x46\x00\x00\x00\x00\x00\x89\x5E\x00\x50\x89\x74\x24\x00\x88\x5E\x00\xE8\x00\x00\x00\x00\x8B\x4C\x24";
++	const char* mask = "x?x????xx????xxxx????xxxx?xxxxxxx?xxx?????xx?xxxx?xx?x????xxx";
+ 
+-	cache.UpdateAddress("asset_load_signatures_count", results.size());
++	MODULEINFO mInfo = GetModuleInfo(module);
++	if (!mInfo.lpBaseOfDll || mInfo.SizeOfImage == 0)
++		return 0;
+ 
+-	if (target_count < results.size())
+-	{
+-		PD2HOOK_LOG_WARN(string("Failed to locate enough instances of the asset loading function:"));
+-	}
+-	else if (target_count > results.size())
++	DWORD base = (DWORD)mInfo.lpBaseOfDll;
++	DWORD size = (DWORD)mInfo.SizeOfImage;
++	IMAGE_NT_HEADERS* nt = nullptr;
++	if (!GetPE32Headers(base, size, &nt))
++		return 0;
++	std::vector<DWORD> matches;
++	CollectPatternMatchesInExecutableSections(nt, base, pattern, mask, matches);
++	DWORD found = matches.size() == 1 ? base + matches[0] : 0;
++	int count = (int)matches.size();
++
++	if (count != 1)
+ 	{
+-		PD2HOOK_LOG_WARN(string("Located too many instances of the asset loading function:"));
++		if (count > 1)
++			PD2HOOK_LOG_WARN(string("Legacy Archive constructor signature is ambiguous (") + to_string(count) + " matches)");
++		return 0;
+ 	}
++
++	PD2HOOK_LOG_LOG(string("Found legacy Archive constructor at ") + to_string(found));
++	return found;
+ }
+ 
+ std::vector<SignatureF>* allSignatures = NULL;
+@@ -321,7 +871,7 @@ SignatureSearch::SignatureSearch(const char* funcname, void* adress, const char*
+ 	allSignatures->push_back(ins);
+ }
+ 
+-void SignatureSearch::Search()
++bool SignatureSearch::Search()
+ {
+ 	// Find the name of the current EXE
+ 	TCHAR processPath[MAX_PATH + 1];
+@@ -351,6 +901,7 @@ void SignatureSearch::Search()
+ 	PD2HOOK_LOG_LOG(string("Scanning for signatures in ") + string(filename));
+ 
+ 	int cacheMisses = 0;
++	bool ready = true;
+ 	std::vector<SignatureF>::iterator it;
+ 	for (it = allSignatures->begin(); it < allSignatures->end(); it++)
+ 	{
+@@ -365,13 +916,55 @@ void SignatureSearch::Search()
+ 		string funcname = it->funcname;
+ 		DWORD hint = cache.GetAddress(funcname);
+ 
+-		bool hintCorrect;
++		bool hintCorrect = true;
+ 		DWORD hintOut = NULL;
+-		DWORD addr =
+-			(FindPattern(filename, it->funcname, it->signature, it->mask, hint, &hintCorrect, &hintOut) + it->offset);
++		DWORD matchAddress = 0;
++		DWORD addr = 0;
++		if (funcname == "Archive_ctor")
++		{
++            // Reset both variants before resolving this executable.
++            Archive_ctor_legacy = NULL;
++            MODULEINFO moduleInfo = GetModuleInfo(filename);
++            DWORD base = (DWORD)moduleInfo.lpBaseOfDll;
++            DWORD size = (DWORD)moduleInfo.SizeOfImage;
++            IMAGE_NT_HEADERS* nt = nullptr;
++            std::vector<DWORD> matches;
++            if (GetPE32Headers(base, size, &nt))
++                CollectPatternMatchesInExecutableSections(nt, base, it->signature, it->mask, matches);
++            if (matches.size() == 1)
++                addr = base + matches[0] + it->offset;
++            else if (matches.size() > 1)
++                PD2HOOK_LOG_WARN(string("Modern Archive constructor signature is ambiguous (") + to_string(matches.size()) + " matches)");
++
++            // U70-U152 use the same 0x24-byte callee-cleanup ABI as the modern
++            // constructor, but neither modern nor U0-U69 signatures match them.
++            if (!addr)
++                addr = FindIntermediateArchiveConstructor(filename);
++
++            // U0-U69 use 32-bit positions and a 0x1c-byte stack cleanup. Do not
++            // cast this function to the modern int64_t signature.
++            if (!addr)
++            {
++                DWORD legacy = FindLegacyArchiveConstructor(filename);
++                if (legacy)
++                {
++                    Archive_ctor_legacy = (Archive_ctor_legacy_ptr)legacy;
++                    PD2HOOK_LOG_LOG("Using the legacy 32-bit Archive constructor ABI");
++                }
++            }
++		}
++		else
++		{
++			matchAddress = FindPattern(filename, it->funcname, it->signature, it->mask, hint, &hintCorrect, &hintOut);
++			addr = matchAddress ? (matchAddress + it->offset) : 0;
++		}
++
++        // The native x86 branch cannot safely use unresolved pointers or non-executable addresses.
++        if (!addr && !(funcname == "Archive_ctor" && Archive_ctor_legacy))
++            ready = false;
+ 		*((void**)it->address) = (void*)addr;
+ 
+-		if (addr == NULL)
++		if (addr == 0)
+ 		{
+ 			hintCorrect = true; // If the signature doesn't exist at all, it's not the cache's fault
+ 		}
+@@ -395,6 +988,7 @@ void SignatureSearch::Search()
+ 	int asset_cache_misses = 0;
+ 	FindAssetLoadSignatures(filename, cache, &asset_cache_misses);
+ 	cacheMisses += asset_cache_misses;
++	if (try_open_functions.empty()) ready = false;
+ 
+ 	unsigned long ms_end = GetTickCount();
+ 
+@@ -407,6 +1001,7 @@ void SignatureSearch::Search()
+ 		PD2HOOK_LOG_LOG("Saving signature cache");
+ 		cache.Save();
+ 	}
++	return ready;
+ }
+ 
+ void* SignatureSearch::GetFunctionByName(const char* name)
+diff --git a/platforms/w32/signatures/signatures.h b/platforms/w32/signatures/signatures.h
+index 3120f40..4855eaa 100644
+--- a/platforms/w32/signatures/signatures.h
++++ b/platforms/w32/signatures/signatures.h
+@@ -21,12 +21,14 @@ struct SignatureF
+ 	SignatureVR vr;
+ };
+ 
++bool FindAssetIdStringStorage(void* resolver, void** extensionStorage, void** nameStorage);
++
+ class SignatureSearch
+ {
+   public:
+ 	SignatureSearch(const char* funcname, void* address, const char* signature, const char* mask, int offset,
+ 	                SignatureVR vr);
+-	static void Search();
++	static bool Search();
+ 	static void* GetFunctionByName(const char* name);
+ };
+ 
+diff --git a/src/InitState.h b/src/InitState.h
+index 5bd681f..ac08e68 100644
+--- a/src/InitState.h
++++ b/src/InitState.h
+@@ -3,7 +3,7 @@
+ 
+ namespace pd2hook
+ {
+-	void InitiateStates();
++	bool InitiateStates();
+ 	void DestroyStates();
+ 
+ 	bool check_active_state(void* L);
+diff --git a/src/InitiateState.cpp b/src/InitiateState.cpp
+index b35bc57..708ed81 100644
+--- a/src/InitiateState.cpp
++++ b/src/InitiateState.cpp
+@@ -854,18 +854,19 @@ namespace pd2hook
+ 		lua_close(L);
+ 	}
+ 
+-	void InitiateStates()
++	bool InitiateStates()
+ 	{
+ 		// Set up debugging right away, for log viewing
+ #ifdef ENABLE_DEBUG
+ 		DebugConnection::Initialize();
+ #endif
+ 
+-		blt::platform::InitPlatform();
++		if (!blt::platform::InitPlatform()) return false;
+ 
+ 		// Start loading the DB concurrently, so (hopefully) it's done by the time we first use it
+ 		std::thread db_loader([]() { blt::db::DieselDB::Instance(); });
+ 		db_loader.detach();
++		return true;
+ 	}
+ 
+ 	void DestroyStates()
+diff --git a/src/platform.h b/src/platform.h
+index e6b5175..2a42f0b 100644
+--- a/src/platform.h
++++ b/src/platform.h
+@@ -45,7 +45,7 @@ namespace blt
+ 	{
+ 		extern idstring *last_loaded_name, *last_loaded_ext;
+ 
+-		void InitPlatform();
++		bool InitPlatform();
+ 		void ClosePlatform();
+ 
+ 		void GetPlatformInformation(lua_State *L);
