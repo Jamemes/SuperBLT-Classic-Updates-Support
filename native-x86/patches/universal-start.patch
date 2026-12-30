@@ -145,53 +145,54 @@ index 29a42e8..a083a45 100644
  
  void blt::platform::win32::wwise::RegisterCustomSoundbank(const char* dbPath)
 diff --git a/platforms/w32/loader/wsock.cpp b/platforms/w32/loader/wsock.cpp
-index a1f2942..c8e1571 100644
+index a1f2942..11bfc02 100644
 --- a/platforms/w32/loader/wsock.cpp
 +++ b/platforms/w32/loader/wsock.cpp
-@@ -4,9 +4,59 @@
+@@ -4,9 +4,92 @@
  #include "InitState.h"
  #include "util/util.h"
  #include <windows.h>
 +#include <psapi.h>
 +#include "../signatures/profile_detector.hpp"
++#include "../signatures/cpu_topology_fix.hpp"
 +#include <cstdio>
  
  #include <memory>
  
 +namespace {
-+diesel2::Profile current_profile()
++std::vector<diesel2::ExecSection> current_sections()
 +{
 +    MODULEINFO info{};
 +    HMODULE exe = GetModuleHandleW(nullptr);
 +    if (!exe || !GetModuleInformation(GetCurrentProcess(), exe, &info, sizeof(info)))
-+        return diesel2::Profile::Unknown;
++        return {};
 +    auto base = static_cast<const uint8_t*>(info.lpBaseOfDll);
 +    const size_t size = info.SizeOfImage;
-+    if (size < sizeof(IMAGE_DOS_HEADER)) return diesel2::Profile::Unknown;
++    if (size < sizeof(IMAGE_DOS_HEADER)) return {};
 +    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
 +    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0 ||
 +        size_t(dos->e_lfanew) > size - sizeof(IMAGE_DOS_HEADER) ||
 +        sizeof(IMAGE_NT_HEADERS32) > size - size_t(dos->e_lfanew))
-+        return diesel2::Profile::Unknown;
++        return {};
 +    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(base + dos->e_lfanew);
 +    if (nt->Signature != IMAGE_NT_SIGNATURE ||
 +        nt->FileHeader.Machine != IMAGE_FILE_MACHINE_I386 ||
 +        nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC ||
 +        nt->OptionalHeader.SizeOfImage > size)
-+        return diesel2::Profile::Unknown;
++        return {};
 +    const auto* sec = IMAGE_FIRST_SECTION(nt);
 +    const size_t offset = reinterpret_cast<const uint8_t*>(sec) - base;
 +    if (offset > size || nt->FileHeader.NumberOfSections > (size-offset)/sizeof(IMAGE_SECTION_HEADER))
-+        return diesel2::Profile::Unknown;
++        return {};
 +    std::vector<diesel2::ExecSection> sections;
 +    for (unsigned i=0; i<nt->FileHeader.NumberOfSections; ++i) {
 +        if (!(sec[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
 +        const size_t rva = sec[i].VirtualAddress;
 +        const size_t span = sec[i].Misc.VirtualSize;
-+        if (rva > size || span > size-rva) return diesel2::Profile::Unknown;
++        if (rva > size || span > size-rva) return {};
 +        if (span) sections.push_back({base+rva, span});
 +    }
-+    return diesel2::DetectProfile(sections);
++    return sections;
 +}
 +void report_profile(const char* message)
 +{
@@ -203,12 +204,44 @@ index a1f2942..c8e1571 100644
 +        std::fclose(file);
 +    }
 +}
++void apply_cpu_div_fix(const std::vector<diesel2::ExecSection>& sections)
++{
++    const auto patch = diesel2::FindCpuDivPatch(sections);
++    if (patch.status == diesel2::CpuDivStatus::Ambiguous) {
++        report_profile("Native-x86: ambiguous CPU topology signature; no patch applied.");
++        return;
++    }
++    if (patch.status == diesel2::CpuDivStatus::AlreadyFixed) {
++        report_profile("Native-x86: CPU topology correction already present.");
++        return;
++    }
++    if (patch.status != diesel2::CpuDivStatus::NeedsFix) {
++        report_profile("Native-x86: no affected CPU topology signature found; no patch applied.");
++        return;
++    }
++    auto* address = const_cast<uint8_t*>(patch.address);
++    DWORD oldProtection = 0;
++    if (*address != patch.expected ||
++        !VirtualProtect(address, 1, PAGE_EXECUTE_READWRITE, &oldProtection)) {
++        report_profile("Native-x86: CPU topology correction could not be applied safely.");
++        return;
++    }
++    *address = patch.replacement;
++    const BOOL flushed = FlushInstructionCache(GetCurrentProcess(), address, 1);
++    DWORD ignored = 0;
++    const BOOL restored = VirtualProtect(address, 1, oldProtection, &ignored);
++    if (flushed && restored) {
++        report_profile("Native-x86: fixed unsigned CPU topology field (SAR -> SHR).");
++    } else {
++        report_profile("Native-x86: CPU topology byte changed; cache/protection restoration reported failure.");
++    }
++}
 +}
 +
  #pragma pack(1)
  
  #pragma region ALLFUNC(FUNC)
-@@ -109,13 +159,14 @@ namespace pd2hook
+@@ -109,13 +192,14 @@ namespace pd2hook
  		{
  			HINSTANCE hLThis = nullptr;
  			HMODULE hL = nullptr;
@@ -224,12 +257,16 @@ index a1f2942..c8e1571 100644
  
  				if (state && state->hL)
  				{
-@@ -162,7 +213,24 @@ BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID)
+@@ -162,7 +246,28 @@ BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID)
  			return 1;
  		}
  
 -		InitiateStates();
-+        const auto profile = current_profile();
++        const auto sections = current_sections();
++        // Run before Lua ABI gating, including the early proxy-only profiles.
++        // Only the known CPU topology instruction is modified, in memory.
++        apply_cpu_div_fix(sections);
++        const auto profile = diesel2::DetectProfile(sections);
 +        switch (profile) {
 +        case diesel2::Profile::LuaJitCdecl:
 +            report_profile("Native-x86: LuaJIT cdecl; attempting guarded SuperBLT initialization.");
@@ -320,6 +357,81 @@ index 79dd122..3f70a1c 100644
  }
  
  void blt::platform::ClosePlatform()
+diff --git a/platforms/w32/signatures/cpu_topology_fix.hpp b/platforms/w32/signatures/cpu_topology_fix.hpp
+new file mode 100644
+index 0000000..ba71c4b
+--- /dev/null
++++ b/platforms/w32/signatures/cpu_topology_fix.hpp
+@@ -0,0 +1,69 @@
++#pragma once
++#include "profile_detector.hpp"
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++
++namespace diesel2 {
++// Intel CPUID.04H:EAX[31:26] is an unsigned six-bit ID-count field.
++// Diesel incorrectly arithmetic-shifts it before adding one in these
++// three positively identified compiler layouts. A count field of 63
++// becomes -1/0, and the subsequent unsigned DIV raises #DE.
++// Only the ModR/M byte of the verified instruction is changed.
++struct CpuDivPattern {
++    const char* block; size_t size; size_t opcode;
++    size_t jump; const char* target; size_t targetSize;
++};
++inline constexpr CpuDivPattern cpuDivPatterns[] = {
++    // U70–78, EBP-frame.
++    {"\x83\x7d\x44\x04\x0f\x82\x51\xfe\xff\xff\x8b\x5d\x90\xc1\xfb\x1a\x43\xe9\x47\xfe\xff\xff",22,14,17,
++     "\x33\xd2\x8b\xc6\xf7\xf3\x33\xd2",8},
++    // U79, alternate stack frame.
++    {"\x83\x7d\xcc\x04\x0f\x82\x19\xfe\xff\xff\x8b\x5d\x84\xc1\xfb\x1a\x43\xe9\x0f\xfe\xff\xff",22,14,17,
++     "\x33\xd2\x8b\xc6\xf7\xf3\x83\x7d\xcc\x04",10},
++    // U109.1/U152: ESP-frame, ECX divisor.
++    {"\x83\x7c\x24\x38\x04\x0f\x82\x74\xfe\xff\xff\x8b\x4c\x24\x74\xc1\xf9\x1a\x41\xe9\x69\xfe\xff\xff",24,16,19,
++     "\x33\xd2\x8b\xc6\xf7\xf1\x33\xff",8},
++};
++enum class CpuDivStatus { NotFound, NeedsFix, AlreadyFixed, Ambiguous };
++struct CpuDivPatch {
++    CpuDivStatus status = CpuDivStatus::NotFound;
++    const uint8_t* address = nullptr;
++    uint8_t expected = 0, replacement = 0;
++};
++inline CpuDivPatch FindCpuDivPatch(const std::vector<ExecSection>& sections) {
++    CpuDivPatch found;
++    for (const auto& s : sections) {
++        if (!s.bytes) continue;
++        for (const auto& p : cpuDivPatterns) {
++            if (s.size < p.size) continue;
++            const uint8_t expected=static_cast<uint8_t>(p.block[p.opcode]);
++            const uint8_t replacement=static_cast<uint8_t>(expected & ~0x10u);
++            for (size_t i=0; i<=s.size-p.size; ++i) {
++                if (s.bytes[i]!=static_cast<uint8_t>(p.block[0])) continue;
++                const auto byte=s.bytes[i+p.opcode];
++                if (byte!=expected && byte!=replacement) continue;
++                if (std::memcmp(s.bytes+i,p.block,p.opcode) ||
++                    std::memcmp(s.bytes+i+p.opcode+1,p.block+p.opcode+1,p.size-p.opcode-1)) continue;
++                // Verify the relative jump really lands at the matching DIV;
++                // both instructions and destination must be in this executable section.
++                const auto* d=s.bytes+i+p.jump+1;
++                uint32_t rel=uint32_t(d[0]) | uint32_t(d[1])<<8 | uint32_t(d[2])<<16 | uint32_t(d[3])<<24;
++                const int64_t displacement=rel & 0x80000000u ? int64_t(rel)-0x100000000ll : int64_t(rel);
++                const int64_t dest=int64_t(i+p.jump+5)+displacement;
++                if (dest<0 || uint64_t(dest)>s.size || p.targetSize>s.size-size_t(dest)) continue;
++                if (std::memcmp(s.bytes+dest,p.target,p.targetSize)) continue;
++                // A second validated target is not a license to guess.
++                if (found.status!=CpuDivStatus::NotFound)
++                    return {CpuDivStatus::Ambiguous, nullptr, 0, 0};
++                found={byte==expected?CpuDivStatus::NeedsFix:CpuDivStatus::AlreadyFixed,
++                       s.bytes+i+p.opcode,expected,replacement};
++            }
++        }
++    }
++    return found;
++}
++inline constexpr uint32_t DecodeAddressableCoreIds(uint32_t cpuidEax) {
++    return (cpuidEax >> 26) + 1;
++}
++}
 diff --git a/platforms/w32/signatures/profile_detector.hpp b/platforms/w32/signatures/profile_detector.hpp
 new file mode 100644
 index 0000000..e5552ed

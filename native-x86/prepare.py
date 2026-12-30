@@ -29,6 +29,8 @@ def main():
     # Guarantee test and runtime classifier are the same implementation.
     detector = dest / "platforms/w32/signatures/profile_detector.hpp"
     assert detector.read_bytes().replace(b"\r\n", b"\n") == (ROOT/"tests/profile_detector.hpp").read_bytes().replace(b"\r\n", b"\n")
+    cpu_detector = dest / "platforms/w32/signatures/cpu_topology_fix.hpp"
+    assert cpu_detector.read_bytes().replace(b"\r\n", b"\n") == (ROOT/"tests/cpu_topology_fix.hpp").read_bytes().replace(b"\r\n", b"\n")
     print(f"Prepared {dest} from {REVISION}")
 
 if __name__ == "__main__":
