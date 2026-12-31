@@ -1,0 +1,11 @@
+{
+  "TestGameExe": "D:\\PAYDAY2-Test\\payday2_win64_release.exe",
+  "MainGameExe": "C:\\Steam\\steamapps\\common\\PAYDAY 2\\payday2_win64_release.exe",
+  "DedicatedWindowsUser": "PD2Test",
+  "MainWindowsUser": "James",
+  "SaveIsolationConfirmed": false,
+  "QueueRepository": "",
+  "UploadCrashExcerpt": false,
+  "PollSeconds": 60,
+  "TimeoutSeconds": 240
+}

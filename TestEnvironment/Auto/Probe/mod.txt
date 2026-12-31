@@ -1,0 +1,13 @@
+{
+  "name": "PD2 TestEnvironment Probe",
+  "description": "Records isolated offline smoke-test milestones. Does not change the normal game.",
+  "author": "James",
+  "version": "0.1.0",
+  "priority": "999",
+  "hooks": [
+    {"hook_id":"lib/states/menutitlescreenstate","script_path":"probe.lua"},
+    {"hook_id":"lib/states/menumainstate","script_path":"probe.lua"},
+    {"hook_id":"lib/states/ingamewaitingforplayers","script_path":"probe.lua"},
+    {"hook_id":"lib/managers/menu/missionbriefinggui","script_path":"probe.lua"}
+  ]
+}
